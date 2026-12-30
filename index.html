@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>8/8信号备用看板（只读）</title>
+<style>
+body{font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;background:#111;color:#eee;margin:0;padding:12px}
+h1{font-size:19px;margin:4px 0}h2{font-size:16px;margin:18px 0 8px}
+.meta{color:#aaa;font-size:13px}.warn{background:#5a3b00;color:#ffd27a;padding:8px;border-radius:8px;font-size:14px}
+.card{background:#1d1d1d;border-radius:10px;padding:10px 12px;margin:8px 0}
+.row{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.sym{font-weight:700;font-size:16px}.price{font-size:15px}
+.long{color:#ff5252;font-weight:700}.short{color:#2ecc71;font-weight:700}
+.score8{background:#b8860b;color:#fff;border-radius:6px;padding:2px 8px;font-weight:700}
+.score7{background:#444;color:#ffd27a;border-radius:6px;padding:2px 8px}
+.detail{color:#bbb;font-size:13px;margin-top:4px;line-height:1.6}
+.empty{color:#888;font-size:14px;padding:6px 0}
+</style></head><body>
+<h1>8/8信号备用看板（只读）</h1>
+<div class="meta" id="meta">加载中…</div>
+<div id="stale"></div>
+<h2>加密（4小时，多空）</h2><div id="crypto"></div>
+<h2>A股指数/ETF（日线，只做多）</h2><div id="ashare"></div>
+<p class="meta">严格8/8才算正式信号，7/8只观察不进场。回踩不破，不是突破做单。本页不含持仓/账户，不下单；主力系统在 Muse 交易工作台。</p>
+<script>
+function fmt(x){return x>=100?x.toFixed(2):x>=1?x.toFixed(4):x.toPrecision(4)}
+function card(r){
+  const side=r.side==="long"?'<span class="long">做多▲</span>':'<span class="short">做空▼</span>';
+  const badge=r.score===8&&!r.stale?'<span class="score8">8/8 正式信号</span>':'<span class="score7">'+r.score+'/8 预警</span>';
+  return '<div class="card"><div class="row"><span class="sym">'+r.symbol+' '+side+'</span>'+badge+'</div>'
+    +'<div class="row"><span class="price">收盘 '+fmt(r.close)+'</span><span class="detail">K线 '+r.candle_close+(r.stale?' · 休市/过期':'')+(r.source?' · '+r.source:'')+'</span></div>'
+    +'<div class="detail">止损 '+fmt(r.stop)+'（距离 '+r.stop_pct+'%）· 止盈1 '+fmt(r.tp1)+' · 止盈2 '+fmt(r.tp2)+' · RSI '+r.rsi+'</div></div>';
+}
+function section(el,rows){
+  const show=rows.filter(r=>r.score>=7);
+  el.innerHTML=show.length?show.map(card).join(''):'<div class="empty">暂无8/8信号，也无7/8预警，继续等。</div>';
+}
+fetch('candidates_8of8.json?t='+Date.now()).then(r=>r.json()).then(d=>{
+  document.getElementById('meta').textContent='更新于 '+d.updated_at+'（GitHub Actions自动扫描，可能晚几分钟）';
+  const t=Date.parse(d.updated_at.replace(' 北京时间','').replace(' ','T')+'+08:00');
+  if(Date.now()-t>6*3600*1000)document.getElementById('stale').innerHTML='<div class="warn">⚠️ 数据已过期（超过6小时没更新），不要按这个做单。</div>';
+  section(document.getElementById('crypto'),d.crypto);
+  section(document.getElementById('ashare'),d.ashare);
+}).catch(e=>{document.getElementById('meta').textContent='数据加载失败：'+e});
+</script></body></html>

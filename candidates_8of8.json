@@ -1,5 +1,5 @@
 {
- "updated_at": "2026-12-31 07:51:27 北京时间",
+ "updated_at": "2026-12-31 07:55:03 北京时间",
  "note": "只读备用看板: 严格8/8才算正式信号, 7/8只观察。不含持仓/账户, 不下单。",
  "crypto": [
   {
@@ -355,20 +355,6 @@
    "tp2": 3744.6540823360374
   },
   {
-   "symbol": "沪深300",
-   "code": "sh000300",
-   "candle_close": "2026-12-30",
-   "stale": false,
-   "side": "long",
-   "score": 3,
-   "close": 3950.52,
-   "rsi": 44.0,
-   "stop": 3877.5361435557384,
-   "stop_pct": 1.85,
-   "tp1": 4096.487712888524,
-   "tp2": 4205.963497554916
-  },
-  {
    "symbol": "深证成指",
    "code": "sz399001",
    "candle_close": "2026-12-30",
@@ -409,20 +395,6 @@
    "stop_pct": 2.72,
    "tp1": 1284.1263282885732,
    "tp2": 1333.7870745050031
-  },
-  {
-   "symbol": "中证500",
-   "code": "sh000905",
-   "candle_close": "2026-12-30",
-   "stale": false,
-   "side": "long",
-   "score": 2,
-   "close": 6311.386,
-   "rsi": 43.0,
-   "stop": 6217.16880021124,
-   "stop_pct": 1.49,
-   "tp1": 6499.820399577522,
-   "tp2": 6641.146199260664
   },
   {
    "symbol": "中证500ETF",
@@ -481,5 +453,8 @@
    "tp2": 2.56352864694497
   }
  ],
- "errors": []
+ "errors": [
+  "沪深300: <urlopen error _ssl.c:994: The handshake operation timed out>",
+  "中证500: <urlopen error _ssl.c:994: The handshake operation timed out>"
+ ]
 }

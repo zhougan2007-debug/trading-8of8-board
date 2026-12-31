@@ -1,43 +1,53 @@
 name: scan-8of8
 on:
   schedule:
-    # 加密4小时收盘后5分钟（北京时间00/04/08/12/16/20:05）
-    - cron: "5 16,20,0,4,8,12 * * *"
-    # A股工作日收盘后（北京时间15:10=UTC07:10 周一至周五）
-    - cron: "10 7 * * 1-5"
-    # 美股收盘后（北京时间夏令时04:10/冬令时05:10，两个都跑，幂等去重）
-    - cron: "10 20,21 * * 1-5"
+    # 加密每4小时跑一次，北京时间 08/12/16/20/00/04:05
+    - cron: "5 0,4,8,12,16,20 * * *"
+    # A股工作日收盘后北京时间15:10、16:10（UTC07:10、08:10）
+    - cron: "10 7,8 * * 1-5"
+    # A股盘中北京时间09:35、14:05（UTC01:35、06:05）
+    - cron: "35 1 * * 1-5"
+    - cron: "5 6 * * 1-5"
   workflow_dispatch:
 permissions:
   contents: write
   pages: write
   id-token: write
+  actions: read
 concurrency:
   group: scan
   cancel-in-progress: false
 jobs:
   scan:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: 扫描生成 candidates_8of8.json
+      - name: 扫描生成 candidates_8of8.json(新8/8发邮件)
+        env:
+          GMAIL_USER: ${{ secrets.GMAIL_USER }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          ALERT_TO: ${{ secrets.ALERT_TO }}
         run: python3 scan.py
-      - name: 提交扫描结果
+      - name: 提交最新结果
         run: |
           git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add candidates_8of8.json
-          git diff --cached --quiet || git commit -m "scan: $(date -u +%FT%TZ)"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add candidates_8of8.json alert_state.json
+          git diff --cached --quiet || git commit -m "scan $(date -u +%F' '%T) UTC"
           git push
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
           path: .
+  deploy:
+    needs: scan
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
       - id: deployment
         uses: actions/deploy-pages@v4

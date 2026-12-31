@@ -108,7 +108,7 @@ footer{color:var(--faint);font-size:11.5px;line-height:1.7;margin-top:18px;borde
 <label>止损价<input id="cStop" type="number" inputmode="decimal" step="any"></label>
 <label>账户金额 <span id="cCur"></span><input id="cAcct" type="number" inputmode="decimal" step="any"></label>
 <label>单笔风险 %<input id="cRisk" type="number" inputmode="decimal" step="0.1" value="0.5"></label>
-<label>杠杆（≤3倍）<input id="cLev" type="number" inputmode="decimal" step="0.5" value="3"></label>
+<label>杠杆（倍）<input id="cLev" type="number" inputmode="decimal" step="0.5" value="3"></label>
 </div>
 <div class="calcOut" id="calcOut"></div>
 <div class="calcNote">按策略：风险金额÷止损距离=仓位金额；止盈1=2R平半后止损移保本，止盈2=3.5R。止损距离不在0.6%–3%不可做。期货手数按合约乘数另行换算。</div>
@@ -257,6 +257,7 @@ function openCalc(info){
   $('cEntry').value=r.close;$('cStop').value=r.stop;
   const a=ACCT[calcMarket]||[100000,''];
   if(!$('cAcct').value||$('cAcct').dataset.m!==calcMarket){$('cAcct').value=a[0];$('cAcct').dataset.m=calcMarket}
+  if($('cLev').dataset.m!==calcMarket){$('cLev').value=calcMarket==='crypto'?20:3;$('cLev').dataset.m=calcMarket}
   $('cCur').textContent='('+a[1]+')';
   $('sheetMask').classList.add('open');$('calcSheet').classList.add('open');runCalc();
 }
@@ -275,7 +276,7 @@ function runCalc(){
     extra='<br>按整手实际仓位 <b>'+fmt(lots*100*entry)+'</b>，实际最大亏损 <b>'+fmt(lots*100*dist)+'</b>';}
   const warns=[];
   if(pct<0.6||pct>3)warns.push('止损距离 '+pct.toFixed(2)+'% 超出0.6%–3%，不可做');
-  if(lev>3)warns.push('杠杆超过3倍，不符合策略');
+  if(lev>3)warns.push('杠杆超过3倍，不符合策略（策略≤3倍）；'+lev+'倍爆仓价离入场约'+(100/lev).toFixed(1)+'%，注意风险');
   out.innerHTML=(warns.length?'<span class="calcWarn">⚠️ '+warns.join('；')+'</span><br>':'')
     +'止损距离 <b>'+pct.toFixed(2)+'%</b>（1R='+fmt(dist)+'）<br>'
     +'最大亏损 <b>'+fmt(riskAmt)+'</b>（账户'+risk+'%）<br>'

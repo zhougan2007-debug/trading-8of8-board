@@ -61,6 +61,23 @@ footer{color:var(--faint);font-size:11.5px;line-height:1.7;margin-top:18px;borde
 .ohlc b{font-weight:700}.ohlc .up{color:#ff7a7d}.ohlc .dn{color:#3ddc97}
 .legend{display:flex;flex-wrap:wrap;gap:9px;color:var(--faint);font-size:10.5px;margin-top:6px}
 .legend i{display:inline-block;width:14px;height:2px;vertical-align:middle;margin-right:4px;border-radius:2px}
+
+.calcBtn{float:right;margin-left:8px;border:1px solid #8a6408;background:rgba(240,185,11,.12);color:var(--gold2);border-radius:6px;padding:2px 9px;font-size:11.5px;font-weight:800;cursor:pointer}
+.sheetMask{position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:50;display:none}
+.sheetMask.open{display:block}
+.sheet{position:fixed;left:0;right:0;bottom:0;z-index:51;max-width:780px;margin-inline:auto;background:#141c28;border-top:1px solid #2e3d52;border-radius:16px 16px 0 0;padding:8px 16px calc(16px + env(safe-area-inset-bottom));transform:translateY(105%);transition:transform .25s ease;max-height:78vh;overflow-y:auto}
+.sheet.open{transform:none}
+.sheet .grip{width:42px;height:4px;border-radius:3px;background:#3a4a61;margin:2px auto 10px}
+.sheetHead{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.sheetHead b{font-size:16px}
+.sheetClose{border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:8px;padding:5px 12px;font-size:13px;cursor:pointer}
+.calcGrid{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:12px}
+.calcGrid label{font-size:11.5px;color:var(--muted);display:block}
+.calcGrid input{width:100%;margin-top:4px;background:#0b0f16;border:1px solid #2e3d52;border-radius:8px;color:var(--text);padding:9px 10px;font-size:15px;font-variant-numeric:tabular-nums}
+.calcOut{margin-top:13px;background:#0b0f16;border:1px solid var(--line);border-radius:10px;padding:11px 13px;font-size:13.5px;line-height:1.85}
+.calcOut b{color:var(--gold2)}
+.calcWarn{color:#ff9d9f;font-weight:700}
+.calcNote{color:var(--faint);font-size:11px;line-height:1.6;margin-top:8px}
 @media(max-width:420px){h1{font-size:18px}.tab{font-size:12px}.sym{font-size:14.5px}.price b{font-size:15px}.side,.badge{font-size:11px;padding:3px 6px}}
 </style></head><body>
 <header>
@@ -81,10 +98,25 @@ footer{color:var(--faint);font-size:11.5px;line-height:1.7;margin-top:18px;borde
 <section class="page" data-page="futures"><h2><span class="name">外盘期货</span><small>8只 · 日线 · 多空</small></h2><div id="futures"></div></section>
 <footer>严格8/8才算正式信号，6-7/8预警只观察不进场（结构6项+过滤2项，只差触发优先）。回踩不破，不是突破做单。<br>
 本页只读，不含持仓/账户，不下单；主力系统在 Muse 交易工作台，判定以工作台为准。</footer>
+
+<div class="sheetMask" id="sheetMask"></div>
+<div class="sheet" id="calcSheet" role="dialog" aria-label="仓位计算器">
+<div class="grip"></div>
+<div class="sheetHead"><b id="calcTitle">仓位计算器</b><button class="sheetClose" id="calcClose">关闭</button></div>
+<div class="calcGrid">
+<label>入场价<input id="cEntry" type="number" inputmode="decimal" step="any"></label>
+<label>止损价<input id="cStop" type="number" inputmode="decimal" step="any"></label>
+<label>账户金额 <span id="cCur"></span><input id="cAcct" type="number" inputmode="decimal" step="any"></label>
+<label>单笔风险 %<input id="cRisk" type="number" inputmode="decimal" step="0.1" value="0.5"></label>
+<label>杠杆（≤3倍）<input id="cLev" type="number" inputmode="decimal" step="0.5" value="3"></label>
+</div>
+<div class="calcOut" id="calcOut"></div>
+<div class="calcNote">按策略：风险金额÷止损距离=仓位金额；止盈1=2R平半后止损移保本，止盈2=3.5R。止损距离不在0.6%–3%不可做。期货手数按合约乘数另行换算。</div>
+</div>
 <script>
 function fmt(x){return x>=1000?x.toLocaleString('en-US',{maximumFractionDigits:1}):x>=100?x.toFixed(2):x>=1?x.toFixed(4):x.toPrecision(4)}
 function fmtVol(v){if(!v)return '–';return v>=1e8?(v/1e8).toFixed(2)+'亿':v>=1e4?(v/1e4).toFixed(1)+'万':Math.round(v).toLocaleString('en-US')}
-const CHARTS={};let chartSeq=0;
+const CHARTS={},CALC={};let chartSeq=0;
 
 function ohlcHtml(r){
   const a=r.chart[r.chart.length-1], up=a[3]>=a[0], cls=up?'up':'dn';
@@ -92,30 +124,30 @@ function ohlcHtml(r){
   return '<div class="chartNote">图上标开仓、止损、1R（仅参考）、止盈1·2R/止盈2·3.5R · EMA隧道 · VOL · MACD · RSI</div>'
     +'<div class="ohlc">'+when+'　开 <b class="'+cls+'">'+fmt(a[0])+'</b>　高 <b>'+fmt(a[1])+'</b><br>低 <b>'+fmt(a[2])+'</b>　收 <b class="'+cls+'">'+fmt(a[3])+'</b>　量 <b>'+fmtVol(a[8])+'</b></div>';
 }
-function card(r){
+function card(r,market){
   const isSig=r.score===8&&!r.stale;
   const side=r.side==="long"?'<span class="side long">多 ▲</span>':'<span class="side short">空 ▼</span>';
   const badge=isSig?'<span class="badge score8">8/8 信号</span>':'<span class="badge score7">结'+(r.struct??'-')+'/6·过'+(r.filt??'-')+'/2</span>';
   const miss=(r.missing&&r.missing.length)?'差：'+r.missing.join('、'):'';
   const trig=r.only_trigger?'<b style="color:var(--gold2)">只差触发</b> 触发价 '+fmt(r.trigger_price)+' · 还差 '+r.trigger_gap_pct+'% · ':'';
   const stopBad=(r.stop_pct<0.6||r.stop_pct>3)?' <b style="color:#ff9d9f">止损超限·不可做</b>':'';
-  const cid='ch'+(chartSeq++); if(r.chart)CHARTS[cid]={r:r,isSig:isSig};
+  const cid='ch'+(chartSeq++); if(r.chart)CHARTS[cid]={r:r,isSig:isSig}; CALC[cid]={r:r,market:market};
   return '<div class="card '+r.side+(isSig?' sig':'')+'" data-chart="'+cid+'">'
     +'<div class="row"><span class="nameWrap"><span class="sym">'+r.symbol+'</span>'+(r.code?'<span class="code">'+r.code+'</span>':'')+'</span>'
     +'<span class="badges">'+side+badge+'</span></div>'
     +'<div class="row2"><span class="price"><b>'+fmt(r.live_price||r.close)+'</b></span>'
     +'<span class="priceMeta">'+(r.intraday?'现价 '+r.live_time+' 盘中'+(r.live_pct!=null?' '+(r.live_pct>=0?'+':'')+r.live_pct+'%':'')+' · 判定K线 '+r.candle_close+'已收盘':'K线 '+r.candle_close+(r.stale?' · 休市/过期':'')+(r.source?' · '+r.source:''))+'</span></div>'
     +'<div class="sub">'+trig+(miss?miss+'<br>':'')+'止损 <b class="dn">'+fmt(r.stop)+'</b>（'+r.stop_pct+'%）'+stopBad+' · 止盈1 <b class="up">'+fmt(r.tp1)+'</b> · 止盈2 <b class="up">'+fmt(r.tp2)+'</b> · RSI <b>'+r.rsi+'</b>'
-    +(r.chart?'<span class="tapHint">K线 ▾</span>':'')+'</div>'
+    +'<button class="calcBtn" data-calc="'+cid+'">仓位</button>'+(r.chart?'<span class="tapHint">K线 ▾</span>':'')+'</div>'
     +(r.chart?'<div class="chartWrap">'+ohlcHtml(r)+'<canvas id="'+cid+'"></canvas><div class="legend">'
       +'<span><i style="background:#f0b90b"></i>EMA13 '+fmt(r.chart[r.chart.length-1][4])+'</span><span><i style="background:#4da3ff"></i>EMA55 '+fmt(r.chart[r.chart.length-1][5])+'</span>'
       +'<span><i style="background:#b07fe8"></i>EMA144 '+fmt(r.chart[r.chart.length-1][6])+'</span><span><i style="background:#f08c3c"></i>EMA169 '+fmt(r.chart[r.chart.length-1][7])+'</span>'
       +'<span>青色带=隧道</span>'+(isSig?'<span style="color:var(--gold2)">金三角=信号K线</span>':'')+(r.intraday?'<span style="color:#f0b90b">最后一根=今日盘中K（未收盘，不判定）</span>':'')+'</div></div>':'')
     +'</div>';
 }
-function section(el,rows){
+function section(el,rows,market){
   const show=(rows||[]).filter(r=>r.score>=6).sort((a,b)=>((b.score===8)-(a.score===8))||((b.only_trigger?1:0)-(a.only_trigger?1:0))||(b.score-a.score)||((a.trigger_gap_pct??99)-(b.trigger_gap_pct??99)));
-  el.innerHTML=show.length?'<div class="list">'+show.map(card).join('')+'</div>':'<div class="empty"><b>暂无信号</b><br>没有8/8，也没有6-7/8预警，继续等。</div>';
+  el.innerHTML=show.length?'<div class="list">'+show.map(r=>card(r,market)).join('')+'</div>':'<div class="empty"><b>暂无信号</b><br>没有8/8，也没有6-7/8预警，继续等。</div>';
   return show;
 }
 
@@ -215,7 +247,47 @@ function drawChart(cv,r,isSig){
   if(hasSub){x.beginPath();x.strokeStyle='#2dd4bf';x.lineWidth=1.3;
     d.forEach((a,i)=>{i?x.lineTo(X(i),RY(a[12])):x.moveTo(X(i),RY(a[12]))});x.stroke();}
 }
+
+const ACCT={crypto:[100000,'USDT'],ashare:[1000000,'元'],cnfutures:[500000,'元'],us:[100000,'USD'],futures:[500000,'元']};
+let calcSide='long',calcMarket='crypto';
+const $=id=>document.getElementById(id);
+function openCalc(info){
+  const r=info.r;calcSide=r.side;calcMarket=info.market||'crypto';
+  $('calcTitle').textContent='仓位计算器 · '+r.symbol+(r.code?' '+r.code:'')+' '+(r.side==='long'?'做多 ▲':'做空 ▼');
+  $('cEntry').value=r.close;$('cStop').value=r.stop;
+  const a=ACCT[calcMarket]||[100000,''];
+  if(!$('cAcct').value||$('cAcct').dataset.m!==calcMarket){$('cAcct').value=a[0];$('cAcct').dataset.m=calcMarket}
+  $('cCur').textContent='('+a[1]+')';
+  $('sheetMask').classList.add('open');$('calcSheet').classList.add('open');runCalc();
+}
+function closeCalc(){$('sheetMask').classList.remove('open');$('calcSheet').classList.remove('open')}
+function runCalc(){
+  const entry=parseFloat($('cEntry').value),stop=parseFloat($('cStop').value),
+    acct=parseFloat($('cAcct').value),risk=parseFloat($('cRisk').value),lev=parseFloat($('cLev').value);
+  const out=$('calcOut');
+  if(!(entry>0&&stop>0&&acct>0&&risk>0&&lev>0)){out.innerHTML='把数字填全。';return}
+  const sgn=calcSide==='long'?1:-1,dist=Math.abs(entry-stop),pct=dist/entry*100;
+  if((calcSide==='long'&&stop>=entry)||(calcSide==='short'&&stop<=entry)){out.innerHTML='<span class="calcWarn">止损方向不对：'+(calcSide==='long'?'做多止损要在入场价下方':'做空止损要在入场价上方')+'。</span>';return}
+  const riskAmt=acct*risk/100,notional=riskAmt/(pct/100),qty=notional/entry,margin=notional/lev;
+  const tp1=entry+sgn*2*dist,tp2=entry+sgn*3.5*dist;
+  let qtyTxt=fmt(qty),extra='';
+  if(calcMarket==='ashare'){const lots=Math.floor(qty/100);qtyTxt=(lots*100).toLocaleString('en-US')+' 股（'+lots+'手）';
+    extra='<br>按整手实际仓位 <b>'+fmt(lots*100*entry)+'</b>，实际最大亏损 <b>'+fmt(lots*100*dist)+'</b>';}
+  const warns=[];
+  if(pct<0.6||pct>3)warns.push('止损距离 '+pct.toFixed(2)+'% 超出0.6%–3%，不可做');
+  if(lev>3)warns.push('杠杆超过3倍，不符合策略');
+  out.innerHTML=(warns.length?'<span class="calcWarn">⚠️ '+warns.join('；')+'</span><br>':'')
+    +'止损距离 <b>'+pct.toFixed(2)+'%</b>（1R='+fmt(dist)+'）<br>'
+    +'最大亏损 <b>'+fmt(riskAmt)+'</b>（账户'+risk+'%）<br>'
+    +'仓位金额 <b>'+fmt(notional)+'</b> · 数量 <b>'+qtyTxt+'</b><br>'
+    +'保证金约 <b>'+fmt(margin)+'</b>（'+lev+'倍）'+extra+'<br>'
+    +'止盈1（2R平半）<b>'+fmt(tp1)+'</b> · 止盈2（3.5R）<b>'+fmt(tp2)+'</b>';
+}
+['cEntry','cStop','cAcct','cRisk','cLev'].forEach(id=>$(id).addEventListener('input',runCalc));
+$('calcClose').addEventListener('click',closeCalc);
+$('sheetMask').addEventListener('click',closeCalc);
 document.addEventListener('click',e=>{
+  const cb=e.target.closest('[data-calc]');if(cb){e.stopPropagation();openCalc(CALC[cb.dataset.calc]);return}
   const cardEl=e.target.closest('.card[data-chart]');if(!cardEl)return;
   const cid=cardEl.dataset.chart,info=CHARTS[cid];if(!info)return;
   const open=cardEl.classList.toggle('open');
@@ -228,7 +300,7 @@ fetch('candidates_8of8.json?t='+Date.now()).then(r=>r.json()).then(d=>{
   if(Date.now()-t>6*3600*1000)document.getElementById('stale').innerHTML='<div class="warn">⚠️ 数据已过期（超过6小时没更新），不要按这个做单。</div>';
   const markets=[['crypto','加密'],['ashare','A股'],['cnfutures','国内期货'],['us','美股'],['futures','外盘期货']];
   let sig=0,warn=0;
-  markets.forEach(([k])=>{section(document.getElementById(k),d[k]);
+  markets.forEach(([k])=>{section(document.getElementById(k),d[k],k);
     (d[k]||[]).forEach(r=>{if(r.score===8&&!r.stale)sig++;else if(r.score===6||r.score===7)warn++})});
   document.getElementById('stSig').textContent=sig;
   document.getElementById('stWarn').textContent=warn;

@@ -3,6 +3,7 @@
 口径与交易工作台一致: 回踩近3根、止损距离0.6%-3%、A股只做多、加密多空。
 只生成 candidates_8of8.json, 不下单、不发邮件、不含持仓/账户信息。"""
 import json, time, urllib.request
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone, timedelta
 
 BJ = timezone(timedelta(hours=8))
@@ -13,10 +14,80 @@ ASHARE = [("sh000001","上证指数"),("sz399001","深证成指"),("sz399006","�
           ("sh000016","上证50"),("sh510300","沪深300ETF"),("sh510500","中证500ETF"),
           ("sh510050","上证50ETF"),("sz159915","创业板ETF"),("sh588000","科创50ETF"),
           ("sh512100","中证1000ETF")]
+# 沪深300成分过滤后261只, 与工作台A股池一致(261+7指数+6ETF=274)
+ASHARE_STOCKS = [
+    ("sz000001","平安银行"), ("sz000063","中兴通讯"), ("sz000100","TCL科技"), ("sz000157","中联重科"),
+    ("sz000166","申万宏源"), ("sz000301","东方盛虹"), ("sz000333","美的集团"), ("sz000338","潍柴动力"),
+    ("sz000408","藏格矿业"), ("sz000425","徐工机械"), ("sz000538","云南白药"), ("sz000568","泸州老窖"),
+    ("sz000617","中油资本"), ("sz000625","长安汽车"), ("sz000630","铜陵有色"), ("sz000651","格力电器"),
+    ("sz000657","中钨高新"), ("sz000708","中信特钢"), ("sz000725","京东方A"), ("sz000768","中航西飞"),
+    ("sz000776","广发证券"), ("sz000807","云铝股份"), ("sz000858","五 粮 液"), ("sz000895","双汇发展"),
+    ("sz000938","紫光股份"), ("sz000958","电投产融"), ("sz000963","华东医药"), ("sz000975","山金国际"),
+    ("sz000977","浪潮信息"), ("sz000988","华工科技"), ("sz001965","招商公路"), ("sz001979","招商蛇口"),
+    ("sz002001","新和成"), ("sz002008","大族激光"), ("sz002027","分众传媒"), ("sz002028","思源电气"),
+    ("sz002049","紫光国微"), ("sz002050","三花智控"), ("sz002074","国轩高科"), ("sz002080","中材科技"),
+    ("sz002128","电投能源"), ("sz002142","宁波银行"), ("sz002156","通富微电"), ("sz002179","中航光电"),
+    ("sz002202","金风科技"), ("sz002230","科大讯飞"), ("sz002236","大华股份"), ("sz002241","歌尔股份"),
+    ("sz002281","光迅科技"), ("sz002294","信立泰"), ("sz002304","洋河股份"), ("sz002311","海大集团"),
+    ("sz002352","顺丰控股"), ("sz002353","杰瑞股份"), ("sz002371","北方华创"), ("sz002379","宏桥控股"),
+    ("sz002384","东山精密"), ("sz002415","海康威视"), ("sz002422","科伦药业"), ("sz002460","赣锋锂业"),
+    ("sz002463","沪电股份"), ("sz002466","天齐锂业"), ("sz002475","立讯精密"), ("sz002493","荣盛石化"),
+    ("sz002532","天山铝业"), ("sz002558","巨人网络"), ("sz002594","比亚迪"), ("sz002600","领益智造"),
+    ("sz002602","世纪华通"), ("sz002625","光启技术"), ("sz002648","卫星化学"), ("sz002709","天赐材料"),
+    ("sz002714","牧原股份"), ("sz002736","国信证券"), ("sz002837","英维克"), ("sz002916","深南电路"),
+    ("sz002920","德赛西威"), ("sz002938","鹏鼎控股"), ("sz003816","中国广核"), ("sz300014","亿纬锂能"),
+    ("sz300015","爱尔眼科"), ("sz300033","同花顺"), ("sz300059","东方财富"), ("sz300124","汇川技术"),
+    ("sz300274","阳光电源"), ("sz300308","中际旭创"), ("sz300316","晶盛机电"), ("sz300394","天孚通信"),
+    ("sz300408","三环集团"), ("sz300418","昆仑万维"), ("sz300433","蓝思科技"), ("sz300442","润泽科技"),
+    ("sz300450","先导智能"), ("sz300476","胜宏科技"), ("sz300498","温氏股份"), ("sz300502","新易盛"),
+    ("sz300604","长川科技"), ("sz300661","圣邦股份"), ("sz300750","宁德时代"), ("sz300760","迈瑞医疗"),
+    ("sz300803","指南针"), ("sz300857","协创数据"), ("sz300866","安克创新"), ("sz300999","金龙鱼"),
+    ("sz302132","中航成飞"), ("sh600000","浦发银行"), ("sh600009","上海机场"), ("sh600010","包钢股份"),
+    ("sh600011","华能国际"), ("sh600015","华夏银行"), ("sh600016","民生银行"), ("sh600018","上港集团"),
+    ("sh600019","宝钢股份"), ("sh600023","浙能电力"), ("sh600025","华能水电"), ("sh600026","中远海能"),
+    ("sh600027","华电国际"), ("sh600028","中国石化"), ("sh600029","南方航空"), ("sh600030","中信证券"),
+    ("sh600031","三一重工"), ("sh600036","招商银行"), ("sh600039","四川路桥"), ("sh600048","保利发展"),
+    ("sh600050","中国联通"), ("sh600066","宇通客车"), ("sh600089","特变电工"), ("sh600104","上汽集团"),
+    ("sh600111","北方稀土"), ("sh600115","中国东航"), ("sh600118","中国卫星"), ("sh600150","中国船舶"),
+    ("sh600160","巨化股份"), ("sh600176","中国巨石"), ("sh600183","生益科技"), ("sh600188","兖矿能源"),
+    ("sh600196","复星医药"), ("sh600219","南山铝业"), ("sh600221","海航控股"), ("sh600233","圆通速递"),
+    ("sh600236","桂冠电力"), ("sh600276","恒瑞医药"), ("sh600309","万华化学"), ("sh600346","恒力石化"),
+    ("sh600362","江西铜业"), ("sh600372","中航机载"), ("sh600406","国电南瑞"), ("sh600415","小商品城"),
+    ("sh600426","华鲁恒升"), ("sh600436","片仔癀"), ("sh600438","通威股份"), ("sh600460","士兰微"),
+    ("sh600482","中国动力"), ("sh600489","中金黄金"), ("sh600519","贵州茅台"), ("sh600522","中天科技"),
+    ("sh600547","山东黄金"), ("sh600549","厦门钨业"), ("sh600584","长电科技"), ("sh600585","海螺水泥"),
+    ("sh600660","福耀玻璃"), ("sh600674","川投能源"), ("sh600690","海尔智家"), ("sh600741","华域汽车"),
+    ("sh600760","中航沈飞"), ("sh600795","国电电力"), ("sh600803","新奥股份"), ("sh600809","山西汾酒"),
+    ("sh600875","东方电气"), ("sh600886","国投电力"), ("sh600887","伊利股份"), ("sh600893","航发动力"),
+    ("sh600900","长江电力"), ("sh600919","江苏银行"), ("sh600926","杭州银行"), ("sh600958","东方证券"),
+    ("sh600989","宝丰能源"), ("sh600999","招商证券"), ("sh601006","大秦铁路"), ("sh601009","南京银行"),
+    ("sh601012","隆基绿能"), ("sh601018","宁波港"), ("sh601066","中信建投"), ("sh601077","渝农商行"),
+    ("sh601088","中国神华"), ("sh601100","恒立液压"), ("sh601111","中国国航"), ("sh601127","赛力斯"),
+    ("sh601138","工业富联"), ("sh601166","兴业银行"), ("sh601168","西部矿业"), ("sh601169","北京银行"),
+    ("sh601186","中国铁建"), ("sh601211","国泰海通"), ("sh601225","陕西煤业"), ("sh601229","上海银行"),
+    ("sh601238","广汽集团"), ("sh601288","农业银行"), ("sh601318","中国平安"), ("sh601319","中国人保"),
+    ("sh601328","交通银行"), ("sh601336","新华保险"), ("sh601360","三六零"), ("sh601377","兴业证券"),
+    ("sh601390","中国中铁"), ("sh601398","工商银行"), ("sh601456","国联民生"), ("sh601600","中国铝业"),
+    ("sh601601","中国太保"), ("sh601618","中国中冶"), ("sh601628","中国人寿"), ("sh601633","长城汽车"),
+    ("sh601658","邮储银行"), ("sh601668","中国建筑"), ("sh601669","中国电建"), ("sh601688","华泰证券"),
+    ("sh601689","拓普集团"), ("sh601698","中国卫通"), ("sh601727","上海电气"), ("sh601766","中国中车"),
+    ("sh601788","光大证券"), ("sh601800","中国交建"), ("sh601816","京沪高铁"), ("sh601818","光大银行"),
+    ("sh601838","成都银行"), ("sh601857","中国石油"), ("sh601869","长飞光纤"), ("sh601872","招商轮船"),
+    ("sh601877","正泰电器"), ("sh601881","中国银河"), ("sh601888","中国中免"), ("sh601898","中煤能源"),
+    ("sh601899","紫金矿业"), ("sh601901","方正证券"), ("sh601916","浙商银行"), ("sh601919","中远海控"),
+    ("sh601939","建设银行"), ("sh601985","中国核电"), ("sh601988","中国银行"), ("sh601995","中金公司"),
+    ("sh601998","中信银行"), ("sh603019","中科曙光"), ("sh603228","景旺电子"), ("sh603256","宏和科技"),
+    ("sh603259","药明康德"), ("sh603260","合盛硅业"), ("sh603288","海天味业"), ("sh603501","豪威集团"),
+    ("sh603799","华友钴业"), ("sh603893","瑞芯微"), ("sh603986","兆易创新"), ("sh603993","洛阳钼业"),
+    ("sh688008","澜起科技"), ("sh688012","中微公司"), ("sh688036","传音控股"), ("sh688111","金山办公"),
+    ("sh688126","沪硅产业"), ("sh688256","寒武纪"), ("sh688396","华润微"), ("sh688521","芯原股份"),
+    ("sh688981","中芯国际"),
+]
+ASHARE_ALL = ASHARE_STOCKS + ASHARE
 
-def get_json(url, headers=None):
+def get_json(url, headers=None, timeout=25):
     req = urllib.request.Request(url, headers=headers or {"User-Agent": "Mozilla/5.0"})
-    with urllib.request.urlopen(req, timeout=25) as r:
+    with urllib.request.urlopen(req, timeout=timeout) as r:
         return json.loads(r.read().decode("utf-8", "ignore"))
 
 def ema(vals, n):
@@ -126,7 +197,7 @@ def fetch_crypto(sym):
 def fetch_ashare(code):
     rows = get_json("https://money.finance.sina.com.cn/quotes_service/api/json_v2.php/"
                     f"CN_MarketData.getKLineData?symbol={code}&scale=240&ma=no&datalen=400",
-                    {"User-Agent": "Mozilla/5.0", "Referer": "https://finance.sina.com.cn"})
+                    {"User-Agent": "Mozilla/5.0", "Referer": "https://finance.sina.com.cn"}, timeout=12)
     candles = [(float(r["open"]), float(r["high"]), float(r["low"]), float(r["close"]))
                for r in rows]
     return candles, str(rows[-1]["day"])[:10]
@@ -136,32 +207,45 @@ def scan():
     out = {"updated_at": now.strftime("%Y-%m-%d %H:%M:%S") + " 北京时间",
            "note": "只读备用看板: 严格8/8才算正式信号, 7/8只观察。不含持仓/账户, 不下单。",
            "crypto": [], "ashare": [], "errors": []}
-    for sym in CRYPTO:
-        try:
-            candles, last_close, source = fetch_crypto(sym)
-            if len(candles) < 200:
-                raise ValueError(f"K线不足{len(candles)}")
-            r = judge(candles, allow_short=True, slope_lookback=6)
-            stale = (now - last_close) > timedelta(hours=5)
-            out["crypto"].append({"symbol": sym, "candle_close": last_close.strftime("%m-%d %H:%M"),
-                                  "stale": stale, "source": source, **r})
-        except Exception as ex:
-            out["errors"].append(f"{sym}: {ex}")
-        time.sleep(0.2)
+    def one_crypto(sym):
+        candles, last_close, source = fetch_crypto(sym)
+        if len(candles) < 200:
+            raise ValueError(f"{sym}: K线不足{len(candles)}")
+        r = judge(candles, allow_short=True, slope_lookback=6)
+        stale = (now - last_close) > timedelta(hours=5)
+        return {"symbol": sym, "candle_close": last_close.strftime("%m-%d %H:%M"),
+                "stale": stale, "source": source, **r}
+    with ThreadPoolExecutor(max_workers=7) as ex:
+        futs = {ex.submit(one_crypto, s): s for s in CRYPTO}
+        for fut in as_completed(futs):
+            try:
+                out["crypto"].append(fut.result())
+            except Exception as ex:
+                out["errors"].append(f"{futs[fut]}: {ex}")
     today = now.strftime("%Y-%m-%d")
-    for code, name in ASHARE:
-        try:
-            candles, last_day = fetch_ashare(code)
-            if len(candles) < 200:
-                raise ValueError(f"K线不足{len(candles)}")
-            r = judge(candles, allow_short=False, slope_lookback=5)
-            # 休市守卫: 工作日15:10后最新日K不是今天 = 休市/过期, 不算正式信号
-            stale = now.weekday() < 5 and now.hour >= 15 and last_day != today
-            out["ashare"].append({"symbol": name, "code": code, "candle_close": last_day,
-                                  "stale": stale, **r})
-        except Exception as ex:
-            out["errors"].append(f"{name}: {ex}")
-        time.sleep(0.3)
+    def one_ashare(item):
+        code, name = item
+        last = None
+        for attempt in range(2):
+            try:
+                candles, last_day = fetch_ashare(code)
+                if len(candles) < 200:
+                    raise ValueError(f"K线不足{len(candles)}")
+                r = judge(candles, allow_short=False, slope_lookback=5)
+                stale = now.weekday() < 5 and now.hour >= 15 and last_day != today
+                return {"symbol": name, "code": code, "candle_close": last_day,
+                        "stale": stale, **r}
+            except Exception as ex:
+                last = ex
+                time.sleep(1 + attempt)
+        raise RuntimeError(f"{name}({code}): {last}")
+    with ThreadPoolExecutor(max_workers=20) as ex:
+        futs = {ex.submit(one_ashare, it): it for it in ASHARE_ALL}
+        for fut in as_completed(futs):
+            try:
+                out["ashare"].append(fut.result())
+            except Exception as ex:
+                out["errors"].append(str(ex))
     for key in ("crypto", "ashare"):
         out[key].sort(key=lambda r: -r["score"])
     return out

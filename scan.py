@@ -358,6 +358,31 @@ def fetch_cnfutures(code):
     candles = [(float(r["o"]), float(r["h"]), float(r["l"]), float(r["c"]), float(r.get("v") or 0)) for r in rows]
     return candles, str(rows[-1]["d"])[:10]
 
+def fetch_cnfutures_live(code, today):
+    """新浪国内期货日K盘中同样不发布当日K(实测12-31 11:25仍停12-30)。
+    用1分钟线聚合今日交易时段(含昨夜盘21:00后)拼盘中K展示/收盘后拼K判定。
+    返回 {open,high,low,price,volume,time} 或 None。"""
+    try:
+        rows = get_json("https://stock2.finance.sina.com.cn/futures/api/json_v2.php/"
+                        f"InnerFuturesNewService.getFewMinLine?symbol={code}&type=1",
+                        {"User-Agent": "Mozilla/5.0", "Referer": "https://finance.sina.com.cn"},
+                        timeout=25)
+    except Exception:
+        return None
+    if not rows or str(rows[-1]["d"])[:10] != today:
+        return None
+    prev = str(prev_weekday(datetime.strptime(today, "%Y-%m-%d").date()))
+    seg = [r for r in rows if str(r["d"])[:10] == today
+           or (str(r["d"])[:10] == prev and str(r["d"])[11:16] >= "21:00")]
+    if not seg:
+        return None
+    return {"open": float(seg[0]["o"]),
+            "high": max(float(r["h"]) for r in seg),
+            "low": min(float(r["l"]) for r in seg),
+            "price": float(seg[-1]["c"]),
+            "volume": sum(float(r.get("v") or 0) for r in seg),
+            "time": str(seg[-1]["d"])[11:16]}
+
 def scan():
     now = datetime.now(BJ)
     out = {"updated_at": now.strftime("%Y-%m-%d %H:%M:%S") + " 北京时间",
@@ -459,8 +484,59 @@ def scan():
                     out[key].append(fut.result())
                 except Exception as ex:
                     out["errors"].append(str(ex))
-    scan_daily("cnfutures", CNFUTURES, fetch_cnfutures,
-               lambda d: now.weekday() < 5 and now.hour >= 15 and d != today, "新浪期货")
+    def one_cnfutures(item):
+        code, name = item
+        last = None
+        for attempt in range(2):
+            try:
+                candles, last_day = fetch_cnfutures(code)
+                if len(candles) < 200:
+                    raise ValueError(f"K线不足{len(candles)}")
+                extra = {}
+                live = None
+                if last_day < today and now.weekday() < 5:
+                    live = fetch_cnfutures_live(code, today)
+                # 收盘后(15:05起)日K未发布时用分钟聚合收盘价拼当日K判定; 盘中不判未收盘K
+                if live and (now.hour, now.minute) >= (15, 5):
+                    candles = candles + [(live["open"], live["high"],
+                                          live["low"], live["price"], live["volume"])]
+                    last_day = today
+                    extra["source"] = "新浪收盘拼K"
+                    live = None
+                r = judge(candles, allow_short=True, slope_lookback=5)
+                stale = now.weekday() < 5 and now.hour >= 15 and last_day != today
+                if live:
+                    prev_close = candles[-1][3]
+                    extra.update({
+                        "live_price": live["price"],
+                        "live_time": f"{today[5:]} {live['time']}",
+                        "live_pct": round((live["price"] / prev_close - 1) * 100, 2)
+                        if prev_close else None,
+                        "intraday": True})
+                    if r.get("chart"):
+                        prev = r["chart"][-1]
+                        def g(x): return float(f"{x:.6g}")
+                        emas = [g(live["price"] * 2 / (n + 1)
+                                  + prev[4 + j] * (1 - 2 / (n + 1)))
+                                for j, n in enumerate((13, 55, 144, 169))]
+                        r["chart"] = r["chart"] + [[g(live["open"]), g(live["high"]),
+                                                     g(live["low"]), g(live["price"])] + emas
+                                                    + [g(live["volume"]), prev[9], prev[10],
+                                                       prev[11], prev[12]]]
+                return {"symbol": name, "code": code, "candle_close": last_day,
+                        "stale": stale, "source": extra.pop("source", "新浪期货"),
+                        **r, **extra}
+            except Exception as ex:
+                last = ex
+                time.sleep(1 + attempt)
+        raise RuntimeError(f"{name}({code}): {last}")
+    with ThreadPoolExecutor(max_workers=10) as ex:
+        futs = {ex.submit(one_cnfutures, it): it for it in CNFUTURES}
+        for fut in as_completed(futs):
+            try:
+                out["cnfutures"].append(fut.result())
+            except Exception as ex:
+                out["errors"].append(str(ex))
     scan_daily("us", US, lambda c: fetch_yahoo(c, "us"),
                lambda d: d < str(expected_us()), "Yahoo")
     scan_daily("futures", FUTURES, lambda c: fetch_yahoo(c, "futures"),

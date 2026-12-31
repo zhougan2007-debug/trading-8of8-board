@@ -13,10 +13,10 @@ h1 .gold{color:#f0b90b}
 .live::before{content:"●";margin-right:5px;font-size:9px}
 .warn{background:#4a3200;color:#ffd27a;padding:9px 12px;border-radius:10px;font-size:13px;margin-top:12px;border:1px solid #7a5500}
 .tabs{position:sticky;top:0;z-index:10;display:grid;grid-template-columns:repeat(5,1fr);gap:5px;margin:12px -2px 4px;padding:8px 2px;background:rgba(12,15,20,.92);backdrop-filter:blur(8px)}
-.tab{appearance:none;border:1px solid #26303d;background:linear-gradient(180deg,#171e28,#12171f);color:#aeb9c6;border-radius:11px;padding:9px 2px;font-size:13px;font-weight:700;cursor:pointer;text-align:center;line-height:1.25}
-.tab small{display:block;font-size:10px;color:#72808f;font-weight:400;margin-top:2px}
-.tab.active{background:#f0b90b;color:#1a1400;border-color:#f0b90b}
-.tab.active small{color:#5c4a00}
+.tab{appearance:none;border:1px solid #26303d;background:linear-gradient(180deg,#171e28,#12171f);color:#c7d2df;border-radius:11px;padding:9px 1px;font-size:13px;font-weight:700;cursor:pointer;text-align:center;line-height:1.25;white-space:nowrap;overflow:hidden}
+.tab small{display:block;font-size:9px;color:#9fb0c1;font-weight:600;margin-top:3px;white-space:nowrap;letter-spacing:-.2px}
+.tab.active{background:linear-gradient(180deg,#2b3a4f,#1d2939);color:#fff;border-color:#f0b90b;box-shadow:inset 0 -3px 0 #f0b90b}
+.tab.active small{color:#ffd27a;font-weight:700}
 .page{display:none}.page.active{display:block}
 .summary{display:none}
 .sum{background:linear-gradient(180deg,#171e28,#12171f);border:1px solid #26303d;border-radius:12px;padding:9px 4px;text-align:center}
@@ -78,7 +78,7 @@ fetch('candidates_8of8.json?t='+Date.now()).then(r=>r.json()).then(d=>{
   const tabs=document.getElementById('tabs');
   tabs.innerHTML=markets.map(([k,label])=>{
     const rows=d[k]||[],sig=rows.filter(r=>r.score===8&&!r.stale).length,warn=rows.filter(r=>r.score===7).length;
-    return '<button class="tab" data-tab="'+k+'">'+label+'<small>'+sig+'信号 · '+warn+'预警</small></button>';
+    return '<button class="tab" data-tab="'+k+'">'+label+'<small>'+sig+'信号·'+warn+'预警</small></button>';
   }).join('');
   function show(k){
     if(!markets.some(m=>m[0]===k))k='crypto';

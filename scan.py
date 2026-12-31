@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """只读备用扫描: EMA13/55/144/169 隧道回踩, 严格8/8。
-口径与交易工作台一致: 回踩近3根、止损距离0.6%-3%、A股只做多、加密多空。
+口径与交易工作台一致: 回踩近3根、止损距离0.6%-3%、A股只做多、加密/美股/外盘期货/国内期货多空。
 只生成 candidates_8of8.json, 不下单、不发邮件、不含持仓/账户信息。"""
-import json, time, urllib.request
+import json, time, urllib.request, urllib.parse
+from zoneinfo import ZoneInfo
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone, timedelta
 
@@ -84,6 +85,20 @@ ASHARE_STOCKS = [
     ("sh688981","中芯国际"),
 ]
 ASHARE_ALL = ASHARE_STOCKS + ASHARE
+
+# 美股20/外盘期货8/国内期货21, 与工作台池一致(2026-12-31 getscan核对)
+US = [("^NDX","纳斯达克100"),("^DJI","道琼斯"),("SPY","SPY"),("DIA","DIA"),("^GSPC","标普500"),
+      ("NVDA","英伟达"),("MSFT","微软"),("AMZN","亚马逊"),("AAPL","苹果"),("QQQ","QQQ"),
+      ("META","Meta"),("GOOGL","谷歌"),("AMD","AMD"),("TSLA","特斯拉"),("NFLX","奈飞"),
+      ("AVGO","博通"),("COST","好市多"),("JPM","摩根大通"),("XOM","埃克森美孚"),("UNH","联合健康")]
+FUTURES = [("GC=F","黄金期货"),("SI=F","白银期货"),("HG=F","铜期货"),("CL=F","原油期货"),
+           ("NG=F","天然气期货"),("ZC=F","玉米期货"),("ZS=F","大豆期货"),("ZW=F","小麦期货")]
+CNFUTURES = [("RB0","螺纹钢主力"),("HC0","热卷主力"),("I0","铁矿石主力"),("J0","焦炭主力"),
+             ("JM0","焦煤主力"),("AU0","沪金主力"),("AG0","沪银主力"),("CU0","沪铜主力"),
+             ("AL0","沪铝主力"),("SC0","原油主力"),("MA0","甲醇主力"),("TA0","PTA主力"),
+             ("M0","豆粕主力"),("P0","棕榈油主力"),("SA0","纯碱主力"),("FG0","玻璃主力"),
+             ("RU0","橡胶主力"),("IF0","沪深300股指主力"),("IC0","中证500股指主力"),
+             ("IM0","中证1000股指主力"),("IH0","上证50股指主力")]
 
 def get_json(url, headers=None, timeout=25):
     req = urllib.request.Request(url, headers=headers or {"User-Agent": "Mozilla/5.0"})
@@ -202,11 +217,60 @@ def fetch_ashare(code):
                for r in rows]
     return candles, str(rows[-1]["day"])[:10]
 
+NY = ZoneInfo("America/New_York")
+def prev_weekday(d):
+    d -= timedelta(days=1)
+    while d.weekday() >= 5:
+        d -= timedelta(days=1)
+    return d
+def expected_us():
+    n = datetime.now(NY)
+    if n.weekday() < 5 and n.hour >= 17:
+        return n.date()
+    d = n.date() - timedelta(days=1)
+    while d.weekday() >= 5:
+        d -= timedelta(days=1)
+    return d
+def expected_futures():
+    # Yahoo外盘日线到纽约午夜才收盘: 应有日期=纽约昨日(跳周末)
+    d = datetime.now(NY).date() - timedelta(days=1)
+    while d.weekday() >= 5:
+        d -= timedelta(days=1)
+    return d
+def fetch_yahoo(sym, market):
+    q = urllib.parse.quote(sym, safe="")
+    d = get_json(f"https://query1.finance.yahoo.com/v8/finance/chart/{q}?range=2y&interval=1d", UA, timeout=20)
+    res = d["chart"]["result"][0]
+    ts, qd = res["timestamp"], res["indicators"]["quote"][0]
+    nyny = datetime.now(NY)
+    rows = []
+    for i, t in enumerate(ts):
+        vals = [qd[k][i] for k in ("open","high","low","close")]
+        if any(v is None for v in vals):
+            continue
+        day = datetime.fromtimestamp(t, NY).date()
+        if day >= nyny.date():
+            # 当日未收盘K线不判: 美股16:00收盘后才算, 外盘午夜才算
+            if market == "us" and nyny.hour >= 17 and day == nyny.date():
+                pass
+            else:
+                continue
+        rows.append((str(day), tuple(float(v) for v in vals)))
+    rows = rows[-400:]
+    return [r[1] for r in rows], rows[-1][0]
+def fetch_cnfutures(code):
+    rows = get_json("https://stock2.finance.sina.com.cn/futures/api/json_v2.php/"
+                    f"InnerFuturesNewService.getDailyKLine?symbol={code}",
+                    {"User-Agent": "Mozilla/5.0", "Referer": "https://finance.sina.com.cn"}, timeout=25)
+    rows = rows[-400:]
+    candles = [(float(r["o"]), float(r["h"]), float(r["l"]), float(r["c"])) for r in rows]
+    return candles, str(rows[-1]["d"])[:10]
+
 def scan():
     now = datetime.now(BJ)
     out = {"updated_at": now.strftime("%Y-%m-%d %H:%M:%S") + " 北京时间",
            "note": "只读备用看板: 严格8/8才算正式信号, 7/8只观察。不含持仓/账户, 不下单。",
-           "crypto": [], "ashare": [], "errors": []}
+           "crypto": [], "ashare": [], "cnfutures": [], "us": [], "futures": [], "errors": []}
     def one_crypto(sym):
         candles, last_close, source = fetch_crypto(sym)
         if len(candles) < 200:
@@ -246,7 +310,37 @@ def scan():
                 out["ashare"].append(fut.result())
             except Exception as ex:
                 out["errors"].append(str(ex))
-    for key in ("crypto", "ashare"):
+
+    def scan_daily(key, pool, fetcher, stale_fn, source):
+        def one(item):
+            code, name = item
+            last = None
+            for attempt in range(2):
+                try:
+                    candles, last_day = fetcher(code)
+                    if len(candles) < 200:
+                        raise ValueError(f"K线不足{len(candles)}")
+                    r = judge(candles, allow_short=True, slope_lookback=5)
+                    return {"symbol": name, "code": code, "candle_close": last_day,
+                            "stale": stale_fn(last_day), "source": source, **r}
+                except Exception as ex:
+                    last = ex
+                    time.sleep(1 + attempt)
+            raise RuntimeError(f"{name}({code}): {last}")
+        with ThreadPoolExecutor(max_workers=10) as ex:
+            futs = {ex.submit(one, it): it for it in pool}
+            for fut in as_completed(futs):
+                try:
+                    out[key].append(fut.result())
+                except Exception as ex:
+                    out["errors"].append(str(ex))
+    scan_daily("cnfutures", CNFUTURES, fetch_cnfutures,
+               lambda d: now.weekday() < 5 and now.hour >= 15 and d != today, "新浪期货")
+    scan_daily("us", US, lambda c: fetch_yahoo(c, "us"),
+               lambda d: d < str(expected_us()), "Yahoo")
+    scan_daily("futures", FUTURES, lambda c: fetch_yahoo(c, "futures"),
+               lambda d: d < str(expected_futures()), "Yahoo")
+    for key in ("crypto", "ashare", "cnfutures", "us", "futures"):
         out[key].sort(key=lambda r: -r["score"])
     return out
 
@@ -254,7 +348,7 @@ if __name__ == "__main__":
     data = scan()
     with open("candidates_8of8.json", "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, indent=1)
-    for key in ("crypto", "ashare"):
+    for key in ("crypto", "ashare", "cnfutures", "us", "futures"):
         sig = [r for r in data[key] if r["score"] == 8 and not r["stale"]]
         warn = [r for r in data[key] if r["score"] == 7]
         print(key, "扫描", len(data[key]), "正式8/8", len(sig),

@@ -3,42 +3,74 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>8/8信号备用看板（只读）</title>
 <style>
-body{font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;background:#111;color:#eee;margin:0;padding:12px}
-h1{font-size:19px;margin:4px 0}h2{font-size:16px;margin:18px 0 8px}
-.meta{color:#aaa;font-size:13px}.warn{background:#5a3b00;color:#ffd27a;padding:8px;border-radius:8px;font-size:14px}
-.card{background:#1d1d1d;border-radius:10px;padding:10px 12px;margin:8px 0}
-.row{display:flex;justify-content:space-between;align-items:center;gap:8px}
-.sym{font-weight:700;font-size:16px}.price{font-size:15px}
-.long{color:#ff5252;font-weight:700}.short{color:#2ecc71;font-weight:700}
-.score8{background:#b8860b;color:#fff;border-radius:6px;padding:2px 8px;font-weight:700}
-.score7{background:#444;color:#ffd27a;border-radius:6px;padding:2px 8px}
-.detail{color:#bbb;font-size:13px;margin-top:4px;line-height:1.6}
-.empty{color:#888;font-size:14px;padding:6px 0}
+*{box-sizing:border-box}
+body{font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;background:radial-gradient(1200px 500px at 50% -120px,#1d2a3d 0,#0c0f14 55%);color:#e8edf3;margin:0;padding:14px 12px 24px;max-width:760px;margin-inline:auto}
+header{display:flex;justify-content:space-between;align-items:flex-end;gap:10px;padding:6px 2px 12px;border-bottom:1px solid #26303d}
+h1{font-size:20px;margin:0;letter-spacing:.5px}
+h1 .gold{color:#f0b90b}
+.meta{color:#8b98a8;font-size:12px;margin-top:5px;line-height:1.5}
+.live{flex:none;font-size:11px;color:#2ecc71;border:1px solid #1f4d33;background:#0f2418;border-radius:999px;padding:4px 10px}
+.live::before{content:"●";margin-right:5px;font-size:9px}
+.warn{background:#4a3200;color:#ffd27a;padding:9px 12px;border-radius:10px;font-size:13px;margin-top:12px;border:1px solid #7a5500}
+.summary{display:grid;grid-template-columns:repeat(5,1fr);gap:7px;margin:14px 0 4px}
+.sum{background:linear-gradient(180deg,#171e28,#12171f);border:1px solid #26303d;border-radius:12px;padding:9px 4px;text-align:center}
+.sum b{display:block;font-size:17px;color:#f0b90b}
+.sum span{font-size:11px;color:#8b98a8}
+h2{font-size:15px;margin:20px 0 8px;padding-left:9px;border-left:3px solid #f0b90b;display:flex;justify-content:space-between;align-items:baseline}
+h2 small{color:#8b98a8;font-size:11px;font-weight:400}
+.card{background:linear-gradient(180deg,#171e28,#12171f);border:1px solid #26303d;border-radius:12px;padding:10px 12px;margin:7px 0}
+.card.sig{border-color:#8a6d00;box-shadow:0 0 0 1px #8a6d00,0 4px 18px rgba(240,185,11,.12)}
+.row{display:flex;justify-content:space-between;align-items:center;gap:8px;min-width:0}
+.sym{font-weight:700;font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.side{font-size:12px;font-weight:800;border-radius:6px;padding:3px 8px;flex:none}
+.long{color:#fff;background:#c0392b}
+.short{color:#fff;background:#1e8449}
+.badge{font-size:12px;font-weight:800;border-radius:6px;padding:3px 8px;flex:none}
+.score8{background:#f0b90b;color:#1a1400}
+.score7{background:#2a3442;color:#ffd27a}
+.price{font-size:15px;font-variant-numeric:tabular-nums}
+.detail{color:#93a2b4;font-size:12px;margin-top:5px;line-height:1.65;font-variant-numeric:tabular-nums}
+.detail b{color:#cfd9e4;font-weight:600}
+.empty{color:#72808f;font-size:13px;padding:10px 12px;background:#10151d;border:1px dashed #26303d;border-radius:12px}
+footer{color:#72808f;font-size:12px;line-height:1.7;margin-top:22px;border-top:1px solid #26303d;padding-top:12px}
+@media(max-width:420px){.summary{grid-template-columns:repeat(5,1fr);gap:5px}.sum b{font-size:15px}.sym{font-size:15px}}
 </style></head><body>
-<h1>8/8信号备用看板（只读）</h1>
-<div class="meta" id="meta">加载中…</div>
+<header><div><h1><span class="gold">8/8</span> 信号备用看板 <span style="color:#8b98a8;font-size:13px">只读</span></h1>
+<div class="meta" id="meta">加载中…</div></div><div class="live">自动扫描</div></header>
 <div id="stale"></div>
-<h2>加密（4小时，多空）</h2><div id="crypto"></div>
-<h2>A股274只：沪深300成分261+指数/ETF13（日线，只做多）</h2><div id="ashare"></div>
-<p class="meta">严格8/8才算正式信号，7/8只观察不进场。回踩不破，不是突破做单。本页不含持仓/账户，不下单；主力系统在 Muse 交易工作台。</p>
+<div class="summary" id="summary"></div>
+
+<h2>加密 <small>21个永续 · 4小时 · 多空</small></h2><div id="crypto"></div>
+<h2>A股 <small>274只 · 日线 · 只做多</small></h2><div id="ashare"></div>
+<h2>国内期货 <small>21只 · 日线 · 多空</small></h2><div id="cnfutures"></div>
+<h2>美股 <small>20只 · 日线 · 多空</small></h2><div id="us"></div>
+<h2>外盘期货 <small>8只 · 日线 · 多空</small></h2><div id="futures"></div>
+
+<footer>严格8/8才算正式信号，7/8只观察不进场。回踩不破，不是突破做单。<br>
+本页只读，不含持仓/账户，不下单；主力系统在 Muse 交易工作台，判定以工作台为准。</footer>
 <script>
-function fmt(x){return x>=100?x.toFixed(2):x>=1?x.toFixed(4):x.toPrecision(4)}
+function fmt(x){return x>=1000?x.toLocaleString('en-US',{maximumFractionDigits:1}):x>=100?x.toFixed(2):x>=1?x.toFixed(4):x.toPrecision(4)}
 function card(r){
-  const side=r.side==="long"?'<span class="long">做多▲</span>':'<span class="short">做空▼</span>';
-  const badge=r.score===8&&!r.stale?'<span class="score8">8/8 正式信号</span>':'<span class="score7">'+r.score+'/8 预警</span>';
-  return '<div class="card"><div class="row"><span class="sym">'+r.symbol+' '+side+'</span>'+badge+'</div>'
-    +'<div class="row"><span class="price">收盘 '+fmt(r.close)+'</span><span class="detail">K线 '+r.candle_close+(r.stale?' · 休市/过期':'')+(r.source?' · '+r.source:'')+'</span></div>'
-    +'<div class="detail">止损 '+fmt(r.stop)+'（距离 '+r.stop_pct+'%）· 止盈1 '+fmt(r.tp1)+' · 止盈2 '+fmt(r.tp2)+' · RSI '+r.rsi+'</div></div>';
+  const side=r.side==="long"?'<span class="side long">做多 ▲</span>':'<span class="side short">做空 ▼</span>';
+  const badge=r.score===8&&!r.stale?'<span class="badge score8">8/8 正式信号</span>':'<span class="badge score7">'+r.score+'/8 预警</span>';
+  return '<div class="card'+(r.score===8&&!r.stale?' sig':'')+'"><div class="row"><span class="sym">'+r.symbol+'</span><span style="display:flex;gap:6px">'+side+badge+'</span></div>'
+    +'<div class="row" style="margin-top:6px"><span class="price">收盘 <b>'+fmt(r.close)+'</b></span><span class="detail">K线 '+r.candle_close+(r.stale?' · 休市/过期':'')+(r.source?' · '+r.source:'')+'</span></div>'
+    +'<div class="detail">止损 <b>'+fmt(r.stop)+'</b>（距离 '+r.stop_pct+'%）· 止盈1 <b>'+fmt(r.tp1)+'</b> · 止盈2 <b>'+fmt(r.tp2)+'</b> · RSI '+r.rsi+'</div></div>';
 }
 function section(el,rows){
-  const show=rows.filter(r=>r.score>=7);
+  const show=(rows||[]).filter(r=>r.score>=7);
   el.innerHTML=show.length?show.map(card).join(''):'<div class="empty">暂无8/8信号，也无7/8预警，继续等。</div>';
+  return show;
 }
 fetch('candidates_8of8.json?t='+Date.now()).then(r=>r.json()).then(d=>{
-  document.getElementById('meta').textContent='更新于 '+d.updated_at+'（GitHub Actions自动扫描，可能晚几分钟）';
+  document.getElementById('meta').textContent='更新于 '+d.updated_at+' · GitHub Actions自动扫描，可能晚几分钟';
   const t=Date.parse(d.updated_at.replace(' 北京时间','').replace(' ','T')+'+08:00');
   if(Date.now()-t>6*3600*1000)document.getElementById('stale').innerHTML='<div class="warn">⚠️ 数据已过期（超过6小时没更新），不要按这个做单。</div>';
-  section(document.getElementById('crypto'),d.crypto);
-  section(document.getElementById('ashare'),d.ashare);
+  const markets=[['crypto','加密'],['ashare','A股'],['cnfutures','国内期货'],['us','美股'],['futures','外盘']];
+  document.getElementById('summary').innerHTML=markets.map(([k,label])=>{
+    const rows=d[k]||[],sig=rows.filter(r=>r.score===8&&!r.stale).length,warn=rows.filter(r=>r.score===7).length;
+    return '<div class="sum"><b>'+sig+'<span style="color:#72808f;font-size:12px"> / '+warn+'</span></b><span>'+label+' 信号/预警</span></div>';
+  }).join('');
+  markets.forEach(([k])=>section(document.getElementById(k),d[k]));
 }).catch(e=>{document.getElementById('meta').textContent='数据加载失败：'+e});
 </script></body></html>

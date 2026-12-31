@@ -322,27 +322,45 @@ fetch('candidates_8of8.json?t='+Date.now()).then(r=>r.json()).then(d=>{
   const t=Date.parse(d.updated_at.replace(' 北京时间','').replace(' ','T')+'+08:00');
   if(Date.now()-t>6*3600*1000)document.getElementById('stale').innerHTML='<div class="warn">⚠️ 数据已过期（超过6小时没更新），不要按这个做单。</div>';
   const markets=[['crypto','加密'],['ashare','A股'],['cnfutures','国内期货'],['us','美股'],['futures','外盘期货']];
-  let sig=0,warn=0;
+  const counts=d.counts||{};
+  // 兼容旧版整包数据: 若汇总里带各市场行, 直接用, 不再分文件拉
+  const loaded={},loading={};
+  markets.forEach(([k])=>{if(Array.isArray(d[k])){loaded[k]=d[k];
+    if(!counts[k])counts[k]={sig:d[k].filter(r=>r.score===8&&!r.stale).length,
+      warn:d[k].filter(r=>r.score===6||r.score===7).length}}});
   let ashareMode='all';
-  function renderAshare(){const rows=(d.ashare||[]).filter(r=>ashareMode==='leader'?r.leader:r.in_pool!==false);
+  function renderAshare(){const rows=(loaded.ashare||[]).filter(r=>ashareMode==='leader'?r.leader:r.in_pool!==false);
     section(document.getElementById('ashare'),rows,'ashare');
     document.getElementById('ashareMeta').textContent=ashareMode==='leader'?'龙头73只 · 30行业 · 日线 · 只做多':'274只全池 · 日线 · 只做多';
     document.querySelectorAll('.subTab').forEach(b=>b.classList.toggle('active',b.dataset.ashare===ashareMode));}
-  document.querySelectorAll('.subTab').forEach(b=>b.addEventListener('click',()=>{ashareMode=b.dataset.ashare;renderAshare()}));
-  markets.forEach(([k])=>{if(k==='ashare')renderAshare();else section(document.getElementById(k),d[k],k);
-    (d[k]||[]).forEach(r=>{if(r.score===8&&!r.stale)sig++;else if(r.score===6||r.score===7)warn++})});
+  function renderMarket(k){if(k==='ashare')renderAshare();else section(document.getElementById(k),loaded[k],k)}
+  function loadMarket(k){
+    if(loaded[k]){renderMarket(k);return}
+    if(loading[k])return;
+    loading[k]=true;
+    const el=document.getElementById(k);
+    el.innerHTML='<div class="empty">加载中…</div>';
+    fetch('data_'+k+'.json?v='+encodeURIComponent(d.updated_at))
+      .then(r=>{if(!r.ok)throw new Error(r.status);return r.json()})
+      .then(m=>{loaded[k]=m.rows||[];renderMarket(k)})
+      .catch(e=>{loading[k]=false;el.innerHTML='<div class="empty">数据加载失败：'+e+'，点页签重试。</div>'});
+  }
+  document.querySelectorAll('.subTab').forEach(b=>b.addEventListener('click',()=>{ashareMode=b.dataset.ashare;if(loaded.ashare)renderAshare();else loadMarket('ashare')}));
+  let sig=0,warn=0;
+  markets.forEach(([k])=>{const c=counts[k]||{};sig+=c.sig||0;warn+=c.warn||0});
   document.getElementById('stSig').textContent=sig;
   document.getElementById('stWarn').textContent=warn;
   const tabs=document.getElementById('tabs');
   tabs.innerHTML=markets.map(([k,label])=>{
-    const rows=d[k]||[],s=rows.filter(r=>r.score===8&&!r.stale).length,w=rows.filter(r=>r.score===6||r.score===7).length;
-    return '<button class="tab" data-tab="'+k+'">'+label+'<small>'+s+'信号·'+w+'预警</small></button>';
+    const c=counts[k]||{};
+    return '<button class="tab" data-tab="'+k+'">'+label+'<small>'+(c.sig||0)+'信号·'+(c.warn||0)+'预警</small></button>';
   }).join('');
   function show(k){
     if(!markets.some(m=>m[0]===k))k='crypto';
     document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('active',t.dataset.tab===k));
     document.querySelectorAll('.page').forEach(pg=>pg.classList.toggle('active',pg.dataset.page===k));
     history.replaceState(null,'','#'+k); window.scrollTo(0,0);
+    loadMarket(k);
   }
   tabs.addEventListener('click',e=>{const b=e.target.closest('.tab');if(b)show(b.dataset.tab)});
   show(location.hash.slice(1)||'crypto');

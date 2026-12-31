@@ -212,27 +212,27 @@ def judge(rows, allow_short, slope_lookback):
         # 与工作台一致分组: 结构6项(cond0-5) + 过滤2项(RSI/止损距离)
         names = ["排列", "隧道方向", "隧道外", "回踩", "未破EMA55", "触发K线", "RSI", "止损距离"]
         trigger_price = max(e13, ph) if s == 1 else min(e13, pl)
-        item = {"side": side, "score": sum(cond), "close": c,
+        def g(x, n=6): return float(f"{x:.{n}g}")
+        item = {"side": side, "score": sum(cond), "close": g(c),
                         "struct": sum(cond[:6]), "filt": sum(cond[6:]),
                         "missing": [names[j] for j, ok in enumerate(cond) if not ok],
                         "only_trigger": (not cond[5]) and all(cond[j] for j in range(8) if j != 5),
-                        "trigger_price": trigger_price,
+                        "trigger_price": g(trigger_price),
                         "trigger_gap_pct": round(abs(trigger_price - c) / c * 100, 2),
                         "stop_ok": bool(cond[7]),
-                        "rsi": round(rsi, 1), "stop": stop,
+                        "rsi": round(rsi, 1), "stop": g(stop),
                         "stop_pct": round(dist / c * 100, 2),
-                        "tp1": c + s * 2 * dist, "tp2": c + s * 3.5 * dist}
+                        "tp1": g(c + s * 2 * dist), "tp2": g(c + s * 3.5 * dist)}
         if item["score"] >= 6:
             # 预警口径与工作台一致: 6-7/8都列(止损超限靠过滤项标出, 不剔除)
-            # 只给6/8及以上带最近80根K线, 控制JSON体积
+            # 只给6/8及以上带最近60根K线并压精度, 控制JSON体积(看板加载慢)
             # 行=[开,高,低,收,EMA13,55,144,169,量,DIF,DEA,MACD柱,RSI]
-            def g(x): return float(f"{x:.6g}")
             item["chart"] = [[g(rows[j][0]), g(rows[j][1]), g(rows[j][2]), g(rows[j][3]),
                               g(e[13][j]), g(e[55][j]), g(e[144][j]), g(e[169][j]),
-                              g(rows[j][4]) if len(rows[j]) > 4 else 0,
-                              g(macd[0][j]), g(macd[1][j]), g(macd[2][j]),
+                              g(rows[j][4], 3) if len(rows[j]) > 4 else 0,
+                              g(macd[0][j], 4), g(macd[1][j], 4), g(macd[2][j], 4),
                               round(rsi_series[j], 1)]
-                             for j in range(max(0, i - 79), i + 1)]
+                             for j in range(max(0, i - 59), i + 1)]
         results.append(item)
     return max(results, key=lambda r: (r["score"], r["struct"], r["filt"]))
 
@@ -444,7 +444,7 @@ def scan():
                         # 盘中K副图值用上一根延续(未收盘不判定, 仅展示)
                         r["chart"] = r["chart"] + [[g(rt["open"]), g(rt["high"]),
                                                      g(rt["low"]), g(rt["price"])] + emas
-                                                    + [g(rt["volume"]), prev[9], prev[10],
+                                                    + [float(f"{rt['volume']:.3g}"), prev[9], prev[10],
                                                        prev[11], prev[12]]]
                 return {"symbol": name, "code": code, "candle_close": last_day,
                         "stale": stale, "leader": code in LEADER_INDUSTRY,
@@ -521,7 +521,7 @@ def scan():
                                 for j, n in enumerate((13, 55, 144, 169))]
                         r["chart"] = r["chart"] + [[g(live["open"]), g(live["high"]),
                                                      g(live["low"]), g(live["price"])] + emas
-                                                    + [g(live["volume"]), prev[9], prev[10],
+                                                    + [float(f"{live['volume']:.3g}"), prev[9], prev[10],
                                                        prev[11], prev[12]]]
                 return {"symbol": name, "code": code, "candle_close": last_day,
                         "stale": stale, "source": extra.pop("source", "新浪期货"),
@@ -614,8 +614,23 @@ def alert_new_signals(data):
 
 if __name__ == "__main__":
     data = scan()
+    # 拆分输出提速: candidates_8of8.json 只放汇总(几百字节),
+    # 各市场6/8及以上行单独 data_<market>.json, 页面点哪个市场下哪个(懒加载)。
+    # 分文件随 Pages artifact 一起部署(path:.), 不必提交进仓库。
+    counts = {}
+    for key in ("crypto", "ashare", "cnfutures", "us", "futures"):
+        rows = [r for r in data[key] if r["score"] >= 6]
+        counts[key] = {"scanned": len(data[key]),
+                       "sig": sum(1 for r in data[key]
+                                  if r["score"] == 8 and not r["stale"]),
+                       "warn": sum(1 for r in data[key] if r["score"] in (6, 7))}
+        with open(f"data_{key}.json", "w", encoding="utf-8") as f:
+            json.dump({"updated_at": data["updated_at"], "rows": rows},
+                      f, ensure_ascii=False, separators=(",", ":"))
     with open("candidates_8of8.json", "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, separators=(",", ":"))
+        json.dump({"updated_at": data["updated_at"], "note": data["note"],
+                   "counts": counts, "errors": data["errors"]},
+                  f, ensure_ascii=False, separators=(",", ":"))
     alert_new_signals(data)
     for key in ("crypto", "ashare", "cnfutures", "us", "futures"):
         sig = [r for r in data[key] if r["score"] == 8 and not r["stale"]]

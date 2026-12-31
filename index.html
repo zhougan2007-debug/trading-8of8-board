@@ -111,10 +111,11 @@ footer{color:var(--faint);font-size:11.5px;line-height:1.7;margin-top:18px;borde
 <label>杠杆（倍）<input id="cLev" type="number" inputmode="decimal" step="0.5" value="3"></label>
 </div>
 <div class="calcOut" id="calcOut"></div>
-<div class="calcNote">按策略：风险金额÷止损距离=仓位金额；止盈1=2R平半后止损移保本，止盈2=3.5R。止损距离不在0.6%–3%不可做。期货手数按合约乘数另行换算。</div>
+<div class="calcNote">仅做仓位推演，不开仓。按策略：风险金额÷止损距离=仓位金额；止盈1=2R平半后止损移保本，止盈2=3.5R。止损距离不在0.6%–3%不可做。期货手数按合约乘数另行换算。</div>
 </div>
 <script>
 function fmt(x){return x>=1000?x.toLocaleString('en-US',{maximumFractionDigits:1}):x>=100?x.toFixed(2):x>=1?x.toFixed(4):x.toPrecision(4)}
+function fmtPrice(x){if(!(x>0))return x;const s=x>=100?x.toFixed(2):x>=1?x.toFixed(4):x.toPrecision(4);return String(parseFloat(s))}
 function fmtVol(v){if(!v)return '–';return v>=1e8?(v/1e8).toFixed(2)+'亿':v>=1e4?(v/1e4).toFixed(1)+'万':Math.round(v).toLocaleString('en-US')}
 const CHARTS={},CALC={};let chartSeq=0;
 
@@ -254,7 +255,7 @@ const $=id=>document.getElementById(id);
 function openCalc(info){
   const r=info.r;calcSide=r.side;calcMarket=info.market||'crypto';
   $('calcTitle').textContent='仓位计算器 · '+r.symbol+(r.code?' '+r.code:'')+' '+(r.side==='long'?'做多 ▲':'做空 ▼');
-  $('cEntry').value=r.close;$('cStop').value=r.stop;
+  $('cEntry').value=fmtPrice(r.close);$('cStop').value=fmtPrice(r.stop);
   const a=ACCT[calcMarket]||[100000,''];
   if(!$('cAcct').value||$('cAcct').dataset.m!==calcMarket){$('cAcct').value=a[0];$('cAcct').dataset.m=calcMarket}
   if($('cLev').dataset.m!==calcMarket){$('cLev').value=calcMarket==='crypto'?20:3;$('cLev').dataset.m=calcMarket}

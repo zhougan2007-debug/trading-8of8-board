@@ -35,13 +35,9 @@ jobs:
           git add candidates_8of8.json
           git diff --cached --quiet || git commit -m "scan: $(date -u +%FT%TZ)"
           git push
-      - name: 组装 Pages 站点
-        run: |
-          mkdir -p _site
-          cp index.html candidates_8of8.json _site/
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: _site
+          path: .
       - id: deployment
         uses: actions/deploy-pages@v4

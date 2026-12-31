@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """只读备用扫描: EMA13/55/144/169 隧道回踩, 严格8/8。
 口径与交易工作台一致: 回踩近3根、止损距离0.6%-3%、A股只做多、加密/美股/外盘期货/国内期货多空。
-只生成 candidates_8of8.json, 不下单、不发邮件、不含持仓/账户信息。"""
-import json, time, urllib.request, urllib.parse
+生成 candidates_8of8.json; 新正式8/8(仅加密+A股)可用 Gmail SMTP 发邮件提醒。
+不下单、不含持仓/账户信息。邮件凭据只读环境变量, 无密钥时跳过不报错。"""
+import json, os, smtplib, time, urllib.request, urllib.parse
+from email.message import EmailMessage
 from zoneinfo import ZoneInfo
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone, timedelta
@@ -344,10 +346,75 @@ def scan():
         out[key].sort(key=lambda r: -r["score"])
     return out
 
+ALERT_STATE = "alert_state.json"
+MARKET_CN = {"crypto": "加密", "ashare": "A股"}
+
+def signal_key(market, r):
+    return "|".join([market, str(r.get("code") or r["symbol"]), r["side"],
+                     str(r["candle_close"])])
+
+def alert_new_signals(data):
+    """新正式8/8(加密+A股, 非过期)发一封汇总邮件; 去重状态存 alert_state.json。
+    无密钥/发送失败只打印不抛错, 且不记已发, 下轮可重试。7/8不发。"""
+    try:
+        with open(ALERT_STATE, encoding="utf-8") as f:
+            sent = list(json.load(f).get("sent", []))
+    except Exception:
+        sent = []
+    fresh = []
+    for market in ("crypto", "ashare"):
+        for r in data.get(market, []):
+            if r.get("score") == 8 and not r.get("stale"):
+                if signal_key(market, r) not in sent:
+                    fresh.append((market, r))
+    if not fresh:
+        print("邮件: 无新正式8/8, 不发")
+        return
+    user = os.environ.get("GMAIL_USER", "").strip()
+    password = os.environ.get("GMAIL_APP_PASSWORD", "").strip()
+    to = os.environ.get("ALERT_TO", "").strip()
+    if not (user and password and to):
+        print(f"邮件: {len(fresh)}个新正式8/8, 未配置密钥(GMAIL_USER/"
+              "GMAIL_APP_PASSWORD/ALERT_TO), 跳过不报错")
+        return
+    now = datetime.now(BJ)
+    lines = [f"备用看板扫到 {len(fresh)} 个新正式8/8信号(严格版), "
+             f"发出时间 {now.strftime('%Y-%m-%d %H:%M:%S')} 北京时间。", ""]
+    for market, r in fresh:
+        side = "做多" if r["side"] == "long" else "做空"
+        lines += [f"【{MARKET_CN[market]}】{r['symbol']} {side} 8/8",
+                  f"入场参考(收盘) {r['close']}  止损 {r['stop']:.6g}"
+                  f"(距离{r['stop_pct']}%)",
+                  f"止盈1(2R平半) {r['tp1']:.6g}  止盈2(3.5R) {r['tp2']:.6g}",
+                  f"RSI {r['rsi']}  K线 {r['candle_close']}", ""]
+    lines += ["这是GitHub备用看板的提醒, 判定以交易工作台为准;",
+              "模拟盘开仓/跳过结果看工作台与Muse通知。QQ收信可能延迟, 以发出时间为准。"]
+    msg = EmailMessage()
+    first = fresh[0][1]
+    msg["Subject"] = (f"【8/8信号】{first['symbol']} "
+                      f"{'做多' if first['side']=='long' else '做空'}"
+                      + (f" 等{len(fresh)}个" if len(fresh) > 1 else "")
+                      + f" {now.strftime('%m-%d %H:%M')}")
+    msg["From"] = user
+    msg["To"] = to
+    msg.set_content("\n".join(lines))
+    try:
+        with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=30) as s:
+            s.login(user, password)
+            s.send_message(msg)
+    except Exception as ex:
+        print(f"邮件: 发送失败({type(ex).__name__}), 不记已发, 下轮重试")
+        return
+    sent = (sent + [signal_key(m, r) for m, r in fresh])[-500:]
+    with open(ALERT_STATE, "w", encoding="utf-8") as f:
+        json.dump({"sent": sent}, f, ensure_ascii=False, indent=1)
+    print(f"邮件: 已发 {len(fresh)} 个新正式8/8到 ALERT_TO")
+
 if __name__ == "__main__":
     data = scan()
     with open("candidates_8of8.json", "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, indent=1)
+    alert_new_signals(data)
     for key in ("crypto", "ashare", "cnfutures", "us", "futures"):
         sig = [r for r in data[key] if r["score"] == 8 and not r["stale"]]
         warn = [r for r in data[key] if r["score"] == 7]

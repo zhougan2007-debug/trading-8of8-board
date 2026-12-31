@@ -129,13 +129,20 @@ def indicators(rows):
         return out
     g, l, atr = smooth(gains), smooth(losses), smooth(trs)
     rsi = 100 - 100/(1 + g[-1]/l[-1]) if l[-1] else 100.0
-    return e, rsi, atr[-1]
+    # 副图序列(全历史算, 与工作台一致): RSI14逐根 + MACD(12,26,9), 柱=2*(DIF-DEA)
+    rsi_series = [50.0] + [100 - 100/(1 + gg/ll) if ll else 100.0
+                           for gg, ll in zip(g, l)]
+    e12, e26 = ema(c, 12), ema(c, 26)
+    dif = [a - b for a, b in zip(e12, e26)]
+    dea = ema(dif, 9)
+    macd = (dif, dea, [2 * (a - b) for a, b in zip(dif, dea)])
+    return e, rsi, atr[-1], rsi_series, macd
 
 def judge(rows, allow_short, slope_lookback):
     """rows: [(o,h,l,c),...] 已收盘K线。返回评分明细。"""
-    e, rsi, atr = indicators(rows)
+    e, rsi, atr, rsi_series, macd = indicators(rows)
     i = len(rows) - 1
-    o, h, l, c = rows[i]; ph, pl = rows[i-1][1], rows[i-1][2]
+    o, h, l, c = rows[i][:4]; ph, pl = rows[i-1][1], rows[i-1][2]
     e13, e55, e144, e169 = e[13][i], e[55][i], e[144][i], e[169][i]
     top, bot = max(e144, e169), min(e144, e169)
     slope = e144 - e[144][i - slope_lookback]
@@ -176,11 +183,15 @@ def judge(rows, allow_short, slope_lookback):
                         "rsi": round(rsi, 1), "stop": stop,
                         "stop_pct": round(dist / c * 100, 2),
                         "tp1": c + s * 2 * dist, "tp2": c + s * 3.5 * dist}
-        if item["score"] >= 7:
-            # 只给8/8与7/8带最近80根K线+EMA, 控制JSON体积; 行=[开,高,低,收,EMA13,55,144,169]
+        if item["score"] >= 7 and 0.6 <= item["stop_pct"] <= 3:
+            # 只给8/8与7/8带最近80根K线, 控制JSON体积
+            # 行=[开,高,低,收,EMA13,55,144,169,量,DIF,DEA,MACD柱,RSI]
             def g(x): return float(f"{x:.6g}")
             item["chart"] = [[g(rows[j][0]), g(rows[j][1]), g(rows[j][2]), g(rows[j][3]),
-                              g(e[13][j]), g(e[55][j]), g(e[144][j]), g(e[169][j])]
+                              g(e[13][j]), g(e[55][j]), g(e[144][j]), g(e[169][j]),
+                              g(rows[j][4]) if len(rows[j]) > 4 else 0,
+                              g(macd[0][j]), g(macd[1][j]), g(macd[2][j]),
+                              round(rsi_series[j], 1)]
                              for j in range(max(0, i - 79), i + 1)]
         results.append(item)
     return max(results, key=lambda r: r["score"])
@@ -205,7 +216,7 @@ def fetch_crypto(sym):
         rows.sort(key=lambda r: int(r[0]))
         if len(rows) < 200:
             raise ValueError("OKX K线不足")
-        candles = [(float(r[1]), float(r[2]), float(r[3]), float(r[4])) for r in rows]
+        candles = [(float(r[1]), float(r[2]), float(r[3]), float(r[4]), float(r[5])) for r in rows]
         last_close = datetime.fromtimestamp(int(rows[-1][0])/1000, BJ) + timedelta(hours=4)
         return candles, last_close, "OKX"
     except Exception:
@@ -214,7 +225,7 @@ def fetch_crypto(sym):
         now_ts = int(time.time())
         rows = [r for r in data if int(r["t"]) + 4*3600 <= now_ts]  # 只用已收盘
         rows.sort(key=lambda r: int(r["t"]))
-        candles = [(float(r["o"]), float(r["h"]), float(r["l"]), float(r["c"])) for r in rows]
+        candles = [(float(r["o"]), float(r["h"]), float(r["l"]), float(r["c"]), float(r.get("v") or 0)) for r in rows]
         last_close = datetime.fromtimestamp(int(rows[-1]["t"]), BJ) + timedelta(hours=4)
         return candles, last_close, "Gate.io备用"
 
@@ -222,8 +233,8 @@ def fetch_ashare(code):
     rows = get_json("https://money.finance.sina.com.cn/quotes_service/api/json_v2.php/"
                     f"CN_MarketData.getKLineData?symbol={code}&scale=240&ma=no&datalen=400",
                     {"User-Agent": "Mozilla/5.0", "Referer": "https://finance.sina.com.cn"}, timeout=12)
-    candles = [(float(r["open"]), float(r["high"]), float(r["low"]), float(r["close"]))
-               for r in rows]
+    candles = [(float(r["open"]), float(r["high"]), float(r["low"]), float(r["close"]),
+                float(r.get("volume") or 0)) for r in rows]
     return candles, str(rows[-1]["day"])[:10]
 
 def fetch_ashare_realtime(codes):
@@ -251,7 +262,8 @@ def fetch_ashare_realtime(codes):
                     continue
                 out[code] = {"open": float(f[1]), "prev_close": float(f[2]),
                              "price": price, "high": float(f[4]),
-                             "low": float(f[5]), "date": f[30], "time": f[31]}
+                             "low": float(f[5]), "volume": float(f[8] or 0),
+                             "date": f[30], "time": f[31]}
             except Exception:
                 continue
     return out
@@ -287,6 +299,7 @@ def fetch_yahoo(sym, market):
         vals = [qd[k][i] for k in ("open","high","low","close")]
         if any(v is None for v in vals):
             continue
+        vals.append((qd.get("volume") or [0]*len(ts))[i] or 0)
         day = datetime.fromtimestamp(t, NY).date()
         if day >= nyny.date():
             # 当日未收盘K线不判: 美股16:00收盘后才算, 外盘午夜才算
@@ -302,7 +315,7 @@ def fetch_cnfutures(code):
                     f"InnerFuturesNewService.getDailyKLine?symbol={code}",
                     {"User-Agent": "Mozilla/5.0", "Referer": "https://finance.sina.com.cn"}, timeout=25)
     rows = rows[-400:]
-    candles = [(float(r["o"]), float(r["h"]), float(r["l"]), float(r["c"])) for r in rows]
+    candles = [(float(r["o"]), float(r["h"]), float(r["l"]), float(r["c"]), float(r.get("v") or 0)) for r in rows]
     return candles, str(rows[-1]["d"])[:10]
 
 def scan():
@@ -343,7 +356,7 @@ def scan():
                         and now.weekday() < 5
                         and (now.hour, now.minute) >= (15, 5)):
                     candles = candles + [(rt["open"], rt["high"],
-                                          rt["low"], rt["price"])]
+                                          rt["low"], rt["price"], rt["volume"])]
                     last_day = today
                     extra["source"] = "新浪收盘拼K"
                 r = judge(candles, allow_short=False, slope_lookback=5)
@@ -363,8 +376,11 @@ def scan():
                         emas = [g(rt["price"] * 2 / (n + 1)
                                   + prev[4 + j] * (1 - 2 / (n + 1)))
                                 for j, n in enumerate((13, 55, 144, 169))]
+                        # 盘中K副图值用上一根延续(未收盘不判定, 仅展示)
                         r["chart"] = r["chart"] + [[g(rt["open"]), g(rt["high"]),
-                                                     g(rt["low"]), g(rt["price"])] + emas]
+                                                     g(rt["low"]), g(rt["price"])] + emas
+                                                    + [g(rt["volume"]), prev[9], prev[10],
+                                                       prev[11], prev[12]]]
                 return {"symbol": name, "code": code, "candle_close": last_day,
                         "stale": stale, **r, **extra}
             except Exception as ex:
@@ -483,7 +499,7 @@ if __name__ == "__main__":
     alert_new_signals(data)
     for key in ("crypto", "ashare", "cnfutures", "us", "futures"):
         sig = [r for r in data[key] if r["score"] == 8 and not r["stale"]]
-        warn = [r for r in data[key] if r["score"] == 7]
+        warn = [r for r in data[key] if r["score"] == 7 and 0.6 <= r["stop_pct"] <= 3]
         print(key, "扫描", len(data[key]), "正式8/8", len(sig),
               [r["symbol"] for r in sig], "预警7/8", len(warn))
     print("errors:", data["errors"])

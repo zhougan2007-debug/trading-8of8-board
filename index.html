@@ -68,7 +68,7 @@ footer{color:var(--faint);font-size:11.5px;line-height:1.7;margin-top:18px;borde
 <div class="meta" id="meta">加载中…</div>
 <div class="stats">
 <div class="stat sig"><b id="stSig">–</b><span>正式信号 8/8</span></div>
-<div class="stat warn"><b id="stWarn">–</b><span>预警 7/8</span></div>
+<div class="stat warn"><b id="stWarn">–</b><span>预警 6-7/8</span></div>
 <div class="stat pool"><b>344</b><span>扫描标的 · 五市场</span></div>
 </div>
 </header>
@@ -79,7 +79,7 @@ footer{color:var(--faint);font-size:11.5px;line-height:1.7;margin-top:18px;borde
 <section class="page" data-page="cnfutures"><h2><span class="name">国内期货</span><small>21只 · 日线 · 多空</small></h2><div id="cnfutures"></div></section>
 <section class="page" data-page="us"><h2><span class="name">美股</span><small>20只 · 日线 · 多空</small></h2><div id="us"></div></section>
 <section class="page" data-page="futures"><h2><span class="name">外盘期货</span><small>8只 · 日线 · 多空</small></h2><div id="futures"></div></section>
-<footer>严格8/8才算正式信号，7/8只观察不进场。回踩不破，不是突破做单。<br>
+<footer>严格8/8才算正式信号，6-7/8预警只观察不进场（结构6项+过滤2项，只差触发优先）。回踩不破，不是突破做单。<br>
 本页只读，不含持仓/账户，不下单；主力系统在 Muse 交易工作台，判定以工作台为准。</footer>
 <script>
 function fmt(x){return x>=1000?x.toLocaleString('en-US',{maximumFractionDigits:1}):x>=100?x.toFixed(2):x>=1?x.toFixed(4):x.toPrecision(4)}
@@ -95,14 +95,17 @@ function ohlcHtml(r){
 function card(r){
   const isSig=r.score===8&&!r.stale;
   const side=r.side==="long"?'<span class="side long">多 ▲</span>':'<span class="side short">空 ▼</span>';
-  const badge=isSig?'<span class="badge score8">8/8 信号</span>':'<span class="badge score7">'+r.score+'/8 预警</span>';
+  const badge=isSig?'<span class="badge score8">8/8 信号</span>':'<span class="badge score7">结'+(r.struct??'-')+'/6·过'+(r.filt??'-')+'/2</span>';
+  const miss=(r.missing&&r.missing.length)?'差：'+r.missing.join('、'):'';
+  const trig=r.only_trigger?'<b style="color:var(--gold2)">只差触发</b> 触发价 '+fmt(r.trigger_price)+' · 还差 '+r.trigger_gap_pct+'% · ':'';
+  const stopBad=(r.stop_pct<0.6||r.stop_pct>3)?' <b style="color:#ff9d9f">止损超限·不可做</b>':'';
   const cid='ch'+(chartSeq++); if(r.chart)CHARTS[cid]={r:r,isSig:isSig};
   return '<div class="card '+r.side+(isSig?' sig':'')+'" data-chart="'+cid+'">'
     +'<div class="row"><span class="nameWrap"><span class="sym">'+r.symbol+'</span>'+(r.code?'<span class="code">'+r.code+'</span>':'')+'</span>'
     +'<span class="badges">'+side+badge+'</span></div>'
     +'<div class="row2"><span class="price"><b>'+fmt(r.live_price||r.close)+'</b></span>'
     +'<span class="priceMeta">'+(r.intraday?'现价 '+r.live_time+' 盘中'+(r.live_pct!=null?' '+(r.live_pct>=0?'+':'')+r.live_pct+'%':'')+' · 判定K线 '+r.candle_close+'已收盘':'K线 '+r.candle_close+(r.stale?' · 休市/过期':'')+(r.source?' · '+r.source:''))+'</span></div>'
-    +'<div class="sub">止损 <b class="dn">'+fmt(r.stop)+'</b>（'+r.stop_pct+'%）· 止盈1 <b class="up">'+fmt(r.tp1)+'</b> · 止盈2 <b class="up">'+fmt(r.tp2)+'</b> · RSI <b>'+r.rsi+'</b>'
+    +'<div class="sub">'+trig+(miss?miss+'<br>':'')+'止损 <b class="dn">'+fmt(r.stop)+'</b>（'+r.stop_pct+'%）'+stopBad+' · 止盈1 <b class="up">'+fmt(r.tp1)+'</b> · 止盈2 <b class="up">'+fmt(r.tp2)+'</b> · RSI <b>'+r.rsi+'</b>'
     +(r.chart?'<span class="tapHint">K线 ▾</span>':'')+'</div>'
     +(r.chart?'<div class="chartWrap">'+ohlcHtml(r)+'<canvas id="'+cid+'"></canvas><div class="legend">'
       +'<span><i style="background:#f0b90b"></i>EMA13 '+fmt(r.chart[r.chart.length-1][4])+'</span><span><i style="background:#4da3ff"></i>EMA55 '+fmt(r.chart[r.chart.length-1][5])+'</span>'
@@ -111,8 +114,8 @@ function card(r){
     +'</div>';
 }
 function section(el,rows){
-  const show=(rows||[]).filter(r=>r.score>=7&&r.stop_pct>=0.6&&r.stop_pct<=3).sort((a,b)=>b.score-a.score);
-  el.innerHTML=show.length?'<div class="list">'+show.map(card).join('')+'</div>':'<div class="empty"><b>暂无信号</b><br>没有8/8，也没有7/8预警，继续等。</div>';
+  const show=(rows||[]).filter(r=>r.score>=6).sort((a,b)=>((b.score===8)-(a.score===8))||((b.only_trigger?1:0)-(a.only_trigger?1:0))||(b.score-a.score)||((a.trigger_gap_pct??99)-(b.trigger_gap_pct??99)));
+  el.innerHTML=show.length?'<div class="list">'+show.map(card).join('')+'</div>':'<div class="empty"><b>暂无信号</b><br>没有8/8，也没有6-7/8预警，继续等。</div>';
   return show;
 }
 
@@ -226,12 +229,12 @@ fetch('candidates_8of8.json?t='+Date.now()).then(r=>r.json()).then(d=>{
   const markets=[['crypto','加密'],['ashare','A股'],['cnfutures','国内期货'],['us','美股'],['futures','外盘期货']];
   let sig=0,warn=0;
   markets.forEach(([k])=>{section(document.getElementById(k),d[k]);
-    (d[k]||[]).forEach(r=>{if(r.score===8&&!r.stale)sig++;else if(r.score===7&&r.stop_pct>=0.6&&r.stop_pct<=3)warn++})});
+    (d[k]||[]).forEach(r=>{if(r.score===8&&!r.stale)sig++;else if(r.score===6||r.score===7)warn++})});
   document.getElementById('stSig').textContent=sig;
   document.getElementById('stWarn').textContent=warn;
   const tabs=document.getElementById('tabs');
   tabs.innerHTML=markets.map(([k,label])=>{
-    const rows=d[k]||[],s=rows.filter(r=>r.score===8&&!r.stale).length,w=rows.filter(r=>r.score===7&&r.stop_pct>=0.6&&r.stop_pct<=3).length;
+    const rows=d[k]||[],s=rows.filter(r=>r.score===8&&!r.stale).length,w=rows.filter(r=>r.score===6||r.score===7).length;
     return '<button class="tab" data-tab="'+k+'">'+label+'<small>'+s+'信号·'+w+'预警</small></button>';
   }).join('');
   function show(k){

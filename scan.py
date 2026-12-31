@@ -179,12 +179,22 @@ def judge(rows, allow_short, slope_lookback):
                 stop = max(stop, e169 + 0.3 * atr)
         dist = abs(c - stop)
         cond.append(0.006 <= dist / c <= 0.03)
+        # 与工作台一致分组: 结构6项(cond0-5) + 过滤2项(RSI/止损距离)
+        names = ["排列", "隧道方向", "隧道外", "回踩", "未破EMA55", "触发K线", "RSI", "止损距离"]
+        trigger_price = max(e13, ph) if s == 1 else min(e13, pl)
         item = {"side": side, "score": sum(cond), "close": c,
+                        "struct": sum(cond[:6]), "filt": sum(cond[6:]),
+                        "missing": [names[j] for j, ok in enumerate(cond) if not ok],
+                        "only_trigger": (not cond[5]) and all(cond[j] for j in range(8) if j != 5),
+                        "trigger_price": trigger_price,
+                        "trigger_gap_pct": round(abs(trigger_price - c) / c * 100, 2),
+                        "stop_ok": bool(cond[7]),
                         "rsi": round(rsi, 1), "stop": stop,
                         "stop_pct": round(dist / c * 100, 2),
                         "tp1": c + s * 2 * dist, "tp2": c + s * 3.5 * dist}
-        if item["score"] >= 7 and 0.6 <= item["stop_pct"] <= 3:
-            # 只给8/8与7/8带最近80根K线, 控制JSON体积
+        if item["score"] >= 6:
+            # 预警口径与工作台一致: 6-7/8都列(止损超限靠过滤项标出, 不剔除)
+            # 只给6/8及以上带最近80根K线, 控制JSON体积
             # 行=[开,高,低,收,EMA13,55,144,169,量,DIF,DEA,MACD柱,RSI]
             def g(x): return float(f"{x:.6g}")
             item["chart"] = [[g(rows[j][0]), g(rows[j][1]), g(rows[j][2]), g(rows[j][3]),
@@ -194,7 +204,7 @@ def judge(rows, allow_short, slope_lookback):
                               round(rsi_series[j], 1)]
                              for j in range(max(0, i - 79), i + 1)]
         results.append(item)
-    return max(results, key=lambda r: r["score"])
+    return max(results, key=lambda r: (r["score"], r["struct"], r["filt"]))
 
 UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36",
       "Accept": "application/json"}
@@ -321,7 +331,7 @@ def fetch_cnfutures(code):
 def scan():
     now = datetime.now(BJ)
     out = {"updated_at": now.strftime("%Y-%m-%d %H:%M:%S") + " 北京时间",
-           "note": "只读备用看板: 严格8/8才算正式信号, 7/8只观察。不含持仓/账户, 不下单。",
+           "note": "只读备用看板: 严格8/8才算正式信号, 6-7/8预警只观察(结构6+过滤2)。不含持仓/账户, 不下单。",
            "crypto": [], "ashare": [], "cnfutures": [], "us": [], "futures": [], "errors": []}
     def one_crypto(sym):
         candles, last_close, source = fetch_crypto(sym)
@@ -425,7 +435,10 @@ def scan():
     scan_daily("futures", FUTURES, lambda c: fetch_yahoo(c, "futures"),
                lambda d: d < str(expected_futures()), "Yahoo")
     for key in ("crypto", "ashare", "cnfutures", "us", "futures"):
-        out[key].sort(key=lambda r: -r["score"])
+        # 与工作台一致排序: 正式信号在前, 只差触发优先, 再按分数/离触发价近
+        out[key].sort(key=lambda r: (0 if r["score"] == 8 else 1,
+                                     0 if r.get("only_trigger") else 1,
+                                     -r["score"], r.get("trigger_gap_pct", 99)))
     return out
 
 ALERT_STATE = "alert_state.json"
@@ -437,7 +450,7 @@ def signal_key(market, r):
 
 def alert_new_signals(data):
     """新正式8/8(加密+A股, 非过期)发一封汇总邮件; 去重状态存 alert_state.json。
-    无密钥/发送失败只打印不抛错, 且不记已发, 下轮可重试。7/8不发。"""
+    无密钥/发送失败只打印不抛错, 且不记已发, 下轮可重试。6-7/8不发。"""
     try:
         with open(ALERT_STATE, encoding="utf-8") as f:
             sent = list(json.load(f).get("sent", []))
@@ -499,7 +512,7 @@ if __name__ == "__main__":
     alert_new_signals(data)
     for key in ("crypto", "ashare", "cnfutures", "us", "futures"):
         sig = [r for r in data[key] if r["score"] == 8 and not r["stale"]]
-        warn = [r for r in data[key] if r["score"] == 7 and 0.6 <= r["stop_pct"] <= 3]
+        warn = [r for r in data[key] if r["score"] in (6, 7)]
         print(key, "扫描", len(data[key]), "正式8/8", len(sig),
-              [r["symbol"] for r in sig], "预警7/8", len(warn))
+              [r["symbol"] for r in sig], "预警6-7/8", len(warn))
     print("errors:", data["errors"])

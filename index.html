@@ -86,14 +86,14 @@ function card(r){
   const cid='ch'+(chartSeq++); if(r.chart)CHARTS[cid]={r:r,isSig:isSig};
   return '<div class="card '+r.side+(isSig?' sig':'')+'" data-chart="'+cid+'">'
     +'<div class="row"><span class="sym">'+r.symbol+'</span>'+(r.code?'<span class="code">'+r.code+'</span>':'')
-    +'<span class="price"><b>'+fmt(r.close)+'</b><span>K线 '+r.candle_close+(r.stale?' · 休市/过期':'')+(r.source?' · '+r.source:'')+'</span></span>'
+    +'<span class="price"><b>'+fmt(r.live_price||r.close)+'</b><span>'+(r.intraday?'现价 '+r.live_time+' 盘中'+(r.live_pct!=null?' '+(r.live_pct>=0?'+':'')+r.live_pct+'%':'')+' · 判定K线 '+r.candle_close+'已收盘':'K线 '+r.candle_close+(r.stale?' · 休市/过期':'')+(r.source?' · '+r.source:''))+'</span></span>'
     +'<span class="badges">'+side+badge+'</span></div>'
     +'<div class="sub">止损 <b class="dn">'+fmt(r.stop)+'</b>（'+r.stop_pct+'%）· 止盈1 <b class="up">'+fmt(r.tp1)+'</b> · 止盈2 <b class="up">'+fmt(r.tp2)+'</b> · RSI <b>'+r.rsi+'</b>'
     +(r.chart?'<span class="tapHint">K线 ▾</span>':'')+'</div>'
     +(r.chart?'<div class="chartWrap"><canvas id="'+cid+'"></canvas><div class="legend">'
       +'<span><i style="background:#f0b90b"></i>EMA13 '+fmt(r.chart[r.chart.length-1][4])+'</span><span><i style="background:#4da3ff"></i>EMA55 '+fmt(r.chart[r.chart.length-1][5])+'</span>'
       +'<span><i style="background:#b07fe8"></i>EMA144 '+fmt(r.chart[r.chart.length-1][6])+'</span><span><i style="background:#f08c3c"></i>EMA169 '+fmt(r.chart[r.chart.length-1][7])+'</span>'
-      +'<span>青色带=隧道</span>'+(isSig?'<span style="color:var(--gold2)">金三角=信号K线</span>':'')+'</div></div>':'')
+      +'<span>青色带=隧道</span>'+(isSig?'<span style="color:var(--gold2)">金三角=信号K线</span>':'')+(r.intraday?'<span style="color:#f0b90b">最后一根=今日盘中K（未收盘，不判定）</span>':'')+'</div></div>':'')
     +'</div>';
 }
 function section(el,rows){
@@ -130,10 +130,11 @@ function drawChart(cv,r,isSig){
   x.closePath();x.fillStyle='rgba(34,211,238,.16)';x.fill();
   // K线 红涨绿跌
   d.forEach((a,i)=>{const px=(i+.5)*step,col=a[3]>=a[0]?'#e5484d':'#22a06b';
+    x.globalAlpha=(r.intraday&&i===d.length-1)?0.45:1; // 今日盘中K半透明, 未收盘不判定
     x.strokeStyle=col;x.fillStyle=col;x.lineWidth=1;
     x.beginPath();x.moveTo(px,Y(a[1]));x.lineTo(px,Y(a[2]));x.stroke();
     const t=Y(Math.max(a[0],a[3])),b=Y(Math.min(a[0],a[3]));
-    x.fillRect(px-bw/2,t,bw,Math.max(1,b-t));});
+    x.fillRect(px-bw/2,t,bw,Math.max(1,b-t));x.globalAlpha=1;});
   // EMA13金/55蓝/144紫/169橙
   [[4,'#f0b90b'],[5,'#4da3ff'],[6,'#b07fe8'],[7,'#f08c3c']].forEach(([idx,col])=>{
     x.beginPath();x.strokeStyle=col;x.lineWidth=1.3;
@@ -149,7 +150,7 @@ function drawChart(cv,r,isSig){
     x.fillStyle='rgba(5,8,12,.82)';x.fillRect(2,Math.max(1,y-8),w,15);
     x.fillStyle=col;x.fillText(lab,6,Math.max(11,y+3));});
   // 正式8/8: 信号K线金色小三角+开仓两字(同模拟盘); 7/8不标
-  if(isSig){const a=d[d.length-1],px=(d.length-.5)*step;x.fillStyle='#f0b90b';x.beginPath();
+  if(isSig){const si=r.intraday?d.length-2:d.length-1,a=d[si],px=(si+.5)*step;x.fillStyle='#f0b90b';x.beginPath();
     let ty;
     if(r.side==='short'){ty=Y(a[1])-4;x.moveTo(px-6,ty-9);x.lineTo(px+6,ty-9);x.lineTo(px,ty)}
     else{ty=Y(a[2])+4;x.moveTo(px-6,ty+9);x.lineTo(px+6,ty+9);x.lineTo(px,ty)}

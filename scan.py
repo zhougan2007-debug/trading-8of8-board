@@ -226,6 +226,36 @@ def fetch_ashare(code):
                for r in rows]
     return candles, str(rows[-1]["day"])[:10]
 
+def fetch_ashare_realtime(codes):
+    """新浪实时行情批量取价。新浪日K接口盘中不发布当日K(实测09:50仍是昨日),
+    故盘中用实时价拼今日盘中K展示; 收盘后日K未发布时用实时收盘价拼当日K判定。
+    返回 {code: {date,time,open,high,low,price,prev_close}}; 失败返回{}不报错。"""
+    out = {}
+    hdr = {"User-Agent": "Mozilla/5.0", "Referer": "https://finance.sina.com.cn"}
+    for i in range(0, len(codes), 60):
+        chunk = codes[i:i + 60]
+        try:
+            req = urllib.request.Request(
+                "https://hq.sinajs.cn/list=" + ",".join(chunk), headers=hdr)
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                text = resp.read().decode("gbk", "ignore")
+        except Exception:
+            continue
+        for line in text.strip().splitlines():
+            # var hq_str_sz000895="名称,今开,昨收,现价,最高,最低,...,日期,时间,00";
+            try:
+                code = line.split("hq_str_")[1].split("=")[0]
+                f = line.split('"')[1].split(",")
+                price = float(f[3])
+                if price <= 0 or len(f) < 32:
+                    continue
+                out[code] = {"open": float(f[1]), "prev_close": float(f[2]),
+                             "price": price, "high": float(f[4]),
+                             "low": float(f[5]), "date": f[30], "time": f[31]}
+            except Exception:
+                continue
+    return out
+
 NY = ZoneInfo("America/New_York")
 def prev_weekday(d):
     d -= timedelta(days=1)
@@ -296,6 +326,7 @@ def scan():
             except Exception as ex:
                 out["errors"].append(f"{futs[fut]}: {ex}")
     today = now.strftime("%Y-%m-%d")
+    realtime = fetch_ashare_realtime([c for c, _ in ASHARE_ALL])
     def one_ashare(item):
         code, name = item
         last = None
@@ -304,10 +335,38 @@ def scan():
                 candles, last_day = fetch_ashare(code)
                 if len(candles) < 200:
                     raise ValueError(f"K线不足{len(candles)}")
+                rt = realtime.get(code)
+                extra = {}
+                # 收盘后(15:05起)新浪日K还没发布当日K时, 用实时收盘价拼当日K判定,
+                # 避免15:10扫描还判昨日K; 盘中绝不拿未收盘K判定(口径不变)
+                if (rt and rt["date"] == today and last_day < today
+                        and now.weekday() < 5
+                        and (now.hour, now.minute) >= (15, 5)):
+                    candles = candles + [(rt["open"], rt["high"],
+                                          rt["low"], rt["price"])]
+                    last_day = today
+                    extra["source"] = "新浪收盘拼K"
                 r = judge(candles, allow_short=False, slope_lookback=5)
                 stale = now.weekday() < 5 and now.hour >= 15 and last_day != today
+                # 盘中: 判定仍用已收盘K, 另带实时现价+今日盘中K(图上半透明)展示
+                if (rt and rt["date"] == today and last_day < today
+                        and now.weekday() < 5):
+                    extra.update({
+                        "live_price": rt["price"],
+                        "live_time": f"{today[5:]} {rt['time'][:5]}",
+                        "live_pct": round((rt["price"] / rt["prev_close"] - 1) * 100, 2)
+                        if rt["prev_close"] else None,
+                        "intraday": True})
+                    if r.get("chart"):
+                        prev = r["chart"][-1]
+                        def g(x): return float(f"{x:.6g}")
+                        emas = [g(rt["price"] * 2 / (n + 1)
+                                  + prev[4 + j] * (1 - 2 / (n + 1)))
+                                for j, n in enumerate((13, 55, 144, 169))]
+                        r["chart"] = r["chart"] + [[g(rt["open"]), g(rt["high"]),
+                                                     g(rt["low"]), g(rt["price"])] + emas]
                 return {"symbol": name, "code": code, "candle_close": last_day,
-                        "stale": stale, **r}
+                        "stale": stale, **r, **extra}
             except Exception as ex:
                 last = ex
                 time.sleep(1 + attempt)

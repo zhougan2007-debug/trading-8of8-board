@@ -35,7 +35,7 @@ h2{font-size:16px;margin:18px 0 10px;display:flex;justify-content:space-between;
 h2 .name{display:inline-flex;align-items:center;gap:9px}
 h2 .name::before{content:"";width:4px;height:17px;border-radius:3px;background:var(--gold)}
 h2 small{color:var(--faint);font-size:11px;font-weight:500;white-space:nowrap}
-.card{position:relative;background:linear-gradient(180deg,var(--panel2),var(--panel));border:1px solid var(--line);border-radius:var(--radius);padding:13px 14px 12px 16px;margin:9px 0;overflow:hidden}
+.card{cursor:pointer;position:relative;background:linear-gradient(180deg,var(--panel2),var(--panel));border:1px solid var(--line);border-radius:var(--radius);padding:13px 14px 12px 16px;margin:9px 0;overflow:hidden}
 .card::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--faint)}
 .card.long::before{background:var(--red)} .card.short::before{background:var(--green)}
 .card.sig{border-color:#9a7a08;box-shadow:0 0 0 1px rgba(240,185,11,.45),0 8px 26px rgba(240,185,11,.10)}
@@ -61,6 +61,12 @@ h2 small{color:var(--faint);font-size:11px;font-weight:500;white-space:nowrap}
 .empty{color:var(--muted);font-size:13.5px;padding:22px 14px;text-align:center;background:var(--panel);border:1px dashed var(--line2);border-radius:var(--radius);line-height:1.7}
 .empty b{color:var(--text)}
 footer{color:var(--faint);font-size:12px;line-height:1.75;margin-top:24px;border-top:1px solid var(--line);padding-top:13px}
+.chartWrap{display:none;margin-top:11px;border-top:1px solid var(--line);padding-top:10px}
+.card.open .chartWrap{display:block}
+.chartWrap canvas{display:block;width:100%;height:260px}
+.legend{display:flex;flex-wrap:wrap;gap:10px;color:var(--faint);font-size:10.5px;margin-top:7px}
+.legend i{display:inline-block;width:14px;height:2px;vertical-align:middle;margin-right:4px;border-radius:2px}
+.tapHint{margin-left:auto;color:var(--gold2);font-weight:700}
 @media(max-width:420px){h1{font-size:22px}.tab{font-size:12px}.sym{font-size:16px}.price b{font-size:17px}.lv b{font-size:13px}.stat b{font-size:19px}}
 </style></head><body>
 <header>
@@ -84,23 +90,77 @@ footer{color:var(--faint);font-size:12px;line-height:1.75;margin-top:24px;border
 本页只读，不含持仓/账户，不下单；主力系统在 Muse 交易工作台，判定以工作台为准。</footer>
 <script>
 function fmt(x){return x>=1000?x.toLocaleString('en-US',{maximumFractionDigits:1}):x>=100?x.toFixed(2):x>=1?x.toFixed(4):x.toPrecision(4)}
+const CHARTS={};let chartSeq=0;
 function card(r){
   const isSig=r.score===8&&!r.stale;
   const side=r.side==="long"?'<span class="side long">做多 ▲</span>':'<span class="side short">做空 ▼</span>';
   const badge=isSig?'<span class="badge score8">8/8 正式信号</span>':'<span class="badge score7">'+r.score+'/8 预警</span>';
-  return '<div class="card '+r.side+(isSig?' sig':'')+'">'
+  const cid='ch'+(chartSeq++); if(r.chart)CHARTS[cid]={r:r,isSig:isSig};
+  return '<div class="card '+r.side+(isSig?' sig':'')+'" data-chart="'+cid+'">'
     +'<div class="row"><span class="sym">'+r.symbol+'</span><span class="badges">'+side+badge+'</span></div>'
     +'<div class="sub"><span class="price">收盘<b>'+fmt(r.close)+'</b></span><span class="when">K线 '+r.candle_close+(r.stale?' · 休市/过期':'')+(r.source?' · '+r.source:'')+'</span></div>'
     +'<div class="levels"><div class="lv stop"><span>止损</span><b>'+fmt(r.stop)+'</b></div>'
     +'<div class="lv tp"><span>止盈1 · 2R平半</span><b>'+fmt(r.tp1)+'</b></div>'
     +'<div class="lv tp"><span>止盈2 · 3.5R</span><b>'+fmt(r.tp2)+'</b></div></div>'
-    +'<div class="foot"><span>止损距离 <b>'+r.stop_pct+'%</b></span><span>RSI <b>'+r.rsi+'</b></span></div></div>';
+    +'<div class="foot"><span>止损距离 <b>'+r.stop_pct+'%</b></span><span>RSI <b>'+r.rsi+'</b></span>'
+    +(r.chart?'<span class="tapHint">点开看K线 ▾</span>':'')+'</div>'
+    +(r.chart?'<div class="chartWrap"><canvas id="'+cid+'"></canvas><div class="legend">'
+      +'<span><i style="background:#f0b90b"></i>EMA13</span><span><i style="background:#4da3ff"></i>EMA55</span>'
+      +'<span><i style="background:#b07fe8"></i>EMA144</span><span><i style="background:#f08c3c"></i>EMA169</span>'
+      +'<span>蓝带=隧道</span>'+(isSig?'<span style="color:var(--gold2)">▼/▲ 金三角=信号K线</span>':'')+'</div></div>':'')
+    +'</div>';
 }
 function section(el,rows){
   const show=(rows||[]).filter(r=>r.score>=7).sort((a,b)=>b.score-a.score);
   el.innerHTML=show.length?show.map(card).join(''):'<div class="empty"><b>暂无信号</b><br>没有8/8，也没有7/8预警，继续等。</div>';
   return show;
 }
+
+function drawChart(cv,r,isSig){
+  const d=r.chart; if(!d||!d.length)return;
+  const W=cv.clientWidth,H=260,dpr=window.devicePixelRatio||1;
+  cv.width=W*dpr;cv.height=H*dpr;
+  const x=cv.getContext('2d');x.scale(dpr,dpr);
+  const padR=52,padT=8,padB=6,pw=W-padR,ph=H-padT-padB;
+  let lo=Infinity,hi=-Infinity;
+  d.forEach(a=>{lo=Math.min(lo,a[2],a[6],a[7]);hi=Math.max(hi,a[1],a[6],a[7])});
+  [r.close,r.stop,r.tp1,r.tp2].forEach(v=>{lo=Math.min(lo,v);hi=Math.max(hi,v)});
+  const pad=(hi-lo)*0.06||hi*0.01;lo-=pad;hi+=pad;
+  const Y=v=>padT+(hi-v)/(hi-lo)*ph, step=pw/d.length, bw=Math.max(1.5,step*0.62);
+  x.strokeStyle='rgba(147,163,182,.14)';x.lineWidth=1;x.fillStyle='#68798d';x.font='10px sans-serif';
+  for(let i=0;i<=4;i++){const v=lo+(hi-lo)*i/4,y=Y(v);x.beginPath();x.moveTo(0,y);x.lineTo(pw,y);x.stroke();x.fillText(fmt(v),pw+5,y+3)}
+  // 隧道带 EMA144-169
+  x.beginPath();d.forEach((a,i)=>{const px=(i+.5)*step;i?x.lineTo(px,Y(a[6])):x.moveTo(px,Y(a[6]))});
+  for(let i=d.length-1;i>=0;i--)x.lineTo((i+.5)*step,Y(d[i][7]));
+  x.closePath();x.fillStyle='rgba(56,189,248,.15)';x.fill();
+  // K线 红涨绿跌
+  d.forEach((a,i)=>{const px=(i+.5)*step,col=a[3]>=a[0]?'#e5484d':'#22a06b';
+    x.strokeStyle=col;x.fillStyle=col;x.lineWidth=1;
+    x.beginPath();x.moveTo(px,Y(a[1]));x.lineTo(px,Y(a[2]));x.stroke();
+    const t=Y(Math.max(a[0],a[3])),b=Y(Math.min(a[0],a[3]));
+    x.fillRect(px-bw/2,t,bw,Math.max(1,b-t));});
+  // EMA线
+  [[4,'#f0b90b'],[5,'#4da3ff'],[6,'#b07fe8'],[7,'#f08c3c']].forEach(([idx,col])=>{
+    x.beginPath();x.strokeStyle=col;x.lineWidth=1.3;
+    d.forEach((a,i)=>{const px=(i+.5)*step;i?x.lineTo(px,Y(a[idx])):x.moveTo(px,Y(a[idx]))});x.stroke();});
+  // 止损/止盈线
+  [[r.close,'#ffd75e','开仓'],[r.stop,'#ff9d9f','止损'],[r.tp1,'#8fe3bd','止盈1'],[r.tp2,'#8fe3bd','止盈2']].forEach(([v,col,lab])=>{
+    x.beginPath();x.setLineDash([5,4]);x.strokeStyle=col;x.lineWidth=1;
+    x.moveTo(0,Y(v));x.lineTo(pw,Y(v));x.stroke();x.setLineDash([]);
+    x.fillStyle=col;x.fillText(lab,4,Y(v)-3);});
+  // 信号K线金色小三角(仅正式8/8, 与工作台一致: 做空上方朝下/做多下方朝上)
+  if(isSig){const a=d[d.length-1],px=(d.length-.5)*step;x.fillStyle='#f0b90b';x.beginPath();
+    if(r.side==='short'){const y=Y(a[1])-4;x.moveTo(px-6,y-9);x.lineTo(px+6,y-9);x.lineTo(px,y)}
+    else{const y=Y(a[2])+4;x.moveTo(px-6,y+9);x.lineTo(px+6,y+9);x.lineTo(px,y)}
+    x.closePath();x.fill();}
+}
+document.addEventListener('click',e=>{
+  const cardEl=e.target.closest('.card[data-chart]');if(!cardEl)return;
+  const cid=cardEl.dataset.chart,info=CHARTS[cid];if(!info)return;
+  const open=cardEl.classList.toggle('open');
+  const hint=cardEl.querySelector('.tapHint');if(hint)hint.textContent=open?'收起K线 ▴':'点开看K线 ▾';
+  if(open)drawChart(document.getElementById(cid),info.r,info.isSig);
+});
 fetch('candidates_8of8.json?t='+Date.now()).then(r=>r.json()).then(d=>{
   document.getElementById('meta').textContent='更新于 '+d.updated_at+' · GitHub Actions自动扫描，可能晚几分钟';
   const t=Date.parse(d.updated_at.replace(' 北京时间','').replace(' ','T')+'+08:00');

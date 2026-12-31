@@ -172,10 +172,17 @@ def judge(rows, allow_short, slope_lookback):
                 stop = max(stop, e169 + 0.3 * atr)
         dist = abs(c - stop)
         cond.append(0.006 <= dist / c <= 0.03)
-        results.append({"side": side, "score": sum(cond), "close": c,
+        item = {"side": side, "score": sum(cond), "close": c,
                         "rsi": round(rsi, 1), "stop": stop,
                         "stop_pct": round(dist / c * 100, 2),
-                        "tp1": c + s * 2 * dist, "tp2": c + s * 3.5 * dist})
+                        "tp1": c + s * 2 * dist, "tp2": c + s * 3.5 * dist}
+        if item["score"] >= 7:
+            # 只给8/8与7/8带最近80根K线+EMA, 控制JSON体积; 行=[开,高,低,收,EMA13,55,144,169]
+            def g(x): return float(f"{x:.6g}")
+            item["chart"] = [[g(rows[j][0]), g(rows[j][1]), g(rows[j][2]), g(rows[j][3]),
+                              g(e[13][j]), g(e[55][j]), g(e[144][j]), g(e[169][j])]
+                             for j in range(max(0, i - 79), i + 1)]
+        results.append(item)
     return max(results, key=lambda r: r["score"])
 
 UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120 Safari/537.36",
@@ -413,7 +420,7 @@ def alert_new_signals(data):
 if __name__ == "__main__":
     data = scan()
     with open("candidates_8of8.json", "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=1)
+        json.dump(data, f, ensure_ascii=False, separators=(",", ":"))
     alert_new_signals(data)
     for key in ("crypto", "ashare", "cnfutures", "us", "futures"):
         sig = [r for r in data[key] if r["score"] == 8 and not r["stale"]]

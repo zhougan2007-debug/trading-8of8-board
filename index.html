@@ -63,7 +63,7 @@ h2 small{color:var(--faint);font-size:11px;font-weight:500;white-space:nowrap}
 footer{color:var(--faint);font-size:12px;line-height:1.75;margin-top:24px;border-top:1px solid var(--line);padding-top:13px}
 .chartWrap{display:none;margin-top:11px;border-top:1px solid var(--line);padding-top:10px}
 .card.open .chartWrap{display:block}
-.chartWrap canvas{display:block;width:100%;height:260px}
+.chartWrap canvas{display:block;width:100%;height:300px;background:#0b0f16;border:1px solid #1c2635;border-radius:10px}
 .legend{display:flex;flex-wrap:wrap;gap:10px;color:var(--faint);font-size:10.5px;margin-top:7px}
 .legend i{display:inline-block;width:14px;height:2px;vertical-align:middle;margin-right:4px;border-radius:2px}
 .tapHint{margin-left:auto;color:var(--gold2);font-weight:700}
@@ -105,9 +105,9 @@ function card(r){
     +'<div class="foot"><span>止损距离 <b>'+r.stop_pct+'%</b></span><span>RSI <b>'+r.rsi+'</b></span>'
     +(r.chart?'<span class="tapHint">点开看K线 ▾</span>':'')+'</div>'
     +(r.chart?'<div class="chartWrap"><canvas id="'+cid+'"></canvas><div class="legend">'
-      +'<span><i style="background:#f0b90b"></i>EMA13</span><span><i style="background:#4da3ff"></i>EMA55</span>'
-      +'<span><i style="background:#b07fe8"></i>EMA144</span><span><i style="background:#f08c3c"></i>EMA169</span>'
-      +'<span>蓝带=隧道</span>'+(isSig?'<span style="color:var(--gold2)">▼/▲ 金三角=信号K线</span>':'')+'</div></div>':'')
+      +'<span><i style="background:#f0b90b"></i>EMA13 '+(r.chart?fmt(r.chart[r.chart.length-1][4]):'')+'</span><span><i style="background:#4da3ff"></i>EMA55 '+(r.chart?fmt(r.chart[r.chart.length-1][5]):'')+'</span>'
+      +'<span><i style="background:#b07fe8"></i>EMA144 '+(r.chart?fmt(r.chart[r.chart.length-1][6]):'')+'</span><span><i style="background:#f08c3c"></i>EMA169 '+(r.chart?fmt(r.chart[r.chart.length-1][7]):'')+'</span>'
+      +'<span>青色带=隧道</span>'+(isSig?'<span style="color:var(--gold2)">▼/▲ 金三角=信号K线</span>':'')+'</div></div>':'')
     +'</div>';
 }
 function section(el,rows){
@@ -116,43 +116,63 @@ function section(el,rows){
   return show;
 }
 
+
 function drawChart(cv,r,isSig){
+  // 与交易工作台模拟盘K线同一套样式: 红涨绿跌/EMA金蓝紫橙/青色隧道/价位线左标签/金三角+开仓
   const d=r.chart; if(!d||!d.length)return;
-  const W=cv.clientWidth,H=260,dpr=window.devicePixelRatio||1;
+  const W=cv.clientWidth,H=300,dpr=window.devicePixelRatio||1;
   cv.width=W*dpr;cv.height=H*dpr;
   const x=cv.getContext('2d');x.scale(dpr,dpr);
-  const padR=52,padT=8,padB=6,pw=W-padR,ph=H-padT-padB;
+  const padR=54,padT=10,padB=8,pw=W-padR,ph=H-padT-padB;
+  const sgn=r.side==='long'?1:-1, dist=Math.abs(r.close-r.stop);
+  const r1=r.close+sgn*dist;
   let lo=Infinity,hi=-Infinity;
   d.forEach(a=>{lo=Math.min(lo,a[2],a[6],a[7]);hi=Math.max(hi,a[1],a[6],a[7])});
-  [r.close,r.stop,r.tp1,r.tp2].forEach(v=>{lo=Math.min(lo,v);hi=Math.max(hi,v)});
-  const pad=(hi-lo)*0.06||hi*0.01;lo-=pad;hi+=pad;
+  [r.close,r.stop,r.tp1,r.tp2,r1].forEach(v=>{lo=Math.min(lo,v);hi=Math.max(hi,v)});
+  const pad=(hi-lo)*0.07||hi*0.01;lo-=pad;hi+=pad;
   const Y=v=>padT+(hi-v)/(hi-lo)*ph, step=pw/d.length, bw=Math.max(1.5,step*0.62);
-  x.strokeStyle='rgba(147,163,182,.14)';x.lineWidth=1;x.fillStyle='#68798d';x.font='10px sans-serif';
-  for(let i=0;i<=4;i++){const v=lo+(hi-lo)*i/4,y=Y(v);x.beginPath();x.moveTo(0,y);x.lineTo(pw,y);x.stroke();x.fillText(fmt(v),pw+5,y+3)}
-  // 隧道带 EMA144-169
+  x.fillStyle='#0b0f16';x.fillRect(0,0,W,H);
+  // 网格(横+竖)与右侧价格刻度
+  x.strokeStyle='rgba(147,163,182,.13)';x.lineWidth=1;x.fillStyle='#7d8ea3';
+  x.font='10px -apple-system,sans-serif';
+  for(let i=0;i<=4;i++){const v=lo+(hi-lo)*i/4,y=Y(v);
+    x.beginPath();x.moveTo(0,y);x.lineTo(pw,y);x.stroke();x.fillText(fmt(v),pw+5,y+3)}
+  for(let i=0;i<=4;i++){const px=pw*i/4;x.beginPath();x.moveTo(px,padT);x.lineTo(px,H-padB);x.stroke()}
+  // 青色隧道带 EMA144-169
   x.beginPath();d.forEach((a,i)=>{const px=(i+.5)*step;i?x.lineTo(px,Y(a[6])):x.moveTo(px,Y(a[6]))});
   for(let i=d.length-1;i>=0;i--)x.lineTo((i+.5)*step,Y(d[i][7]));
-  x.closePath();x.fillStyle='rgba(56,189,248,.15)';x.fill();
+  x.closePath();x.fillStyle='rgba(34,211,238,.16)';x.fill();
   // K线 红涨绿跌
   d.forEach((a,i)=>{const px=(i+.5)*step,col=a[3]>=a[0]?'#e5484d':'#22a06b';
     x.strokeStyle=col;x.fillStyle=col;x.lineWidth=1;
     x.beginPath();x.moveTo(px,Y(a[1]));x.lineTo(px,Y(a[2]));x.stroke();
     const t=Y(Math.max(a[0],a[3])),b=Y(Math.min(a[0],a[3]));
     x.fillRect(px-bw/2,t,bw,Math.max(1,b-t));});
-  // EMA线
+  // EMA13金/55蓝/144紫/169橙
   [[4,'#f0b90b'],[5,'#4da3ff'],[6,'#b07fe8'],[7,'#f08c3c']].forEach(([idx,col])=>{
     x.beginPath();x.strokeStyle=col;x.lineWidth=1.3;
     d.forEach((a,i)=>{const px=(i+.5)*step;i?x.lineTo(px,Y(a[idx])):x.moveTo(px,Y(a[idx]))});x.stroke();});
-  // 止损/止盈线
-  [[r.close,'#ffd75e','开仓'],[r.stop,'#ff9d9f','止损'],[r.tp1,'#8fe3bd','止盈1'],[r.tp2,'#8fe3bd','止盈2']].forEach(([v,col,lab])=>{
+  // 价位线: 止损橙/开仓白/1R黄点/2R蓝/3.5R紫, 左侧黑底标签(同模拟盘)
+  const levels=[[r.stop,'#f08c3c','止损 '+fmt(r.stop)],[r.close,'#e8eef6','开仓 '+fmt(r.close)],
+    [r1,'#f0b90b','1R '+fmt(r1)],[r.tp1,'#4da3ff','2R止盈1 '+fmt(r.tp1)],[r.tp2,'#b07fe8','3.5R止盈2 '+fmt(r.tp2)]];
+  x.font='bold 10px -apple-system,sans-serif';
+  levels.forEach(([v,col,lab])=>{const y=Y(v);
     x.beginPath();x.setLineDash([5,4]);x.strokeStyle=col;x.lineWidth=1;
-    x.moveTo(0,Y(v));x.lineTo(pw,Y(v));x.stroke();x.setLineDash([]);
-    x.fillStyle=col;x.fillText(lab,4,Y(v)-3);});
-  // 信号K线金色小三角(仅正式8/8, 与工作台一致: 做空上方朝下/做多下方朝上)
+    x.moveTo(0,y);x.lineTo(pw,y);x.stroke();x.setLineDash([]);
+    const w=x.measureText(lab).width+8;
+    x.fillStyle='rgba(5,8,12,.82)';x.fillRect(2,Math.max(1,y-8),w,15);
+    x.fillStyle=col;x.fillText(lab,6,Math.max(11,y+3));});
+  // 正式8/8: 信号K线金色小三角+开仓两字(同模拟盘); 7/8不标
   if(isSig){const a=d[d.length-1],px=(d.length-.5)*step;x.fillStyle='#f0b90b';x.beginPath();
-    if(r.side==='short'){const y=Y(a[1])-4;x.moveTo(px-6,y-9);x.lineTo(px+6,y-9);x.lineTo(px,y)}
-    else{const y=Y(a[2])+4;x.moveTo(px-6,y+9);x.lineTo(px+6,y+9);x.lineTo(px,y)}
-    x.closePath();x.fill();}
+    let ty;
+    if(r.side==='short'){ty=Y(a[1])-4;x.moveTo(px-6,ty-9);x.lineTo(px+6,ty-9);x.lineTo(px,ty)}
+    else{ty=Y(a[2])+4;x.moveTo(px-6,ty+9);x.lineTo(px+6,ty+9);x.lineTo(px,ty)}
+    x.closePath();x.fill();
+    x.font='bold 11px -apple-system,sans-serif';
+    const lab='开仓',w=x.measureText(lab).width+8;
+    const lx=Math.min(px+8,pw-w),ly=r.side==='short'?Math.max(2,ty-24):Math.min(H-17,ty+8);
+    x.fillStyle='rgba(5,8,12,.85)';x.fillRect(lx,ly,w,16);
+    x.fillStyle='#f0b90b';x.fillText(lab,lx+4,ly+12);}
 }
 document.addEventListener('click',e=>{
   const cardEl=e.target.closest('.card[data-chart]');if(!cardEl)return;

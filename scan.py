@@ -87,6 +87,36 @@ ASHARE_STOCKS = [
     ("sh688981","中芯国际"),
 ]
 ASHARE_ALL = ASHARE_STOCKS + ASHARE
+# A股龙头股扫描: 73只/30行业, 与龙头空间同名单; 70只已在274全池, 另补中国移动/中国海油/万科A
+LEADERS = [
+    ("sz002027","分众传媒","传媒"), ("sh601318","中国平安","保险"), ("sh601601","中国太保","保险"),
+    ("sh601628","中国人寿","保险"), ("sh600150","中国船舶","军工"), ("sh600760","中航沈飞","军工"),
+    ("sh600893","航发动力","军工"), ("sz300498","温氏股份","农业"), ("sh600030","中信证券","券商"),
+    ("sh601688","华泰证券","券商"), ("sz300059","东方财富","券商"), ("sh600309","万华化学","化工"),
+    ("sh600346","恒力石化","化工"), ("sh600276","恒瑞医药","医药"), ("sh600436","片仔癀","医药"),
+    ("sh603259","药明康德","医药"), ("sz300760","迈瑞医疗","医药"), ("sh603501","豪威集团","半导体"),
+    ("sh688256","寒武纪","半导体"), ("sh688981","中芯国际","半导体"), ("sz002371","北方华创","半导体"),
+    ("sh600048","保利发展","地产链"), ("sh600585","海螺水泥","地产链"), ("sh601668","中国建筑","地产链"),
+    ("sz000002","万科A","地产链"), ("sh600690","海尔智家","家电"), ("sz000333","美的集团","家电"),
+    ("sz000651","格力电器","家电"), ("sh601012","隆基绿能","新能源"), ("sz300274","阳光电源","新能源"),
+    ("sz300750","宁德时代","新能源"), ("sh600547","山东黄金","有色"), ("sh601899","紫金矿业","有色"),
+    ("sh603993","洛阳钼业","有色"), ("sh600031","三一重工","机械"), ("sz000425","徐工机械","机械"),
+    ("sz300124","汇川技术","机械"), ("sh601127","赛力斯","汽车"), ("sh601633","长城汽车","汽车"),
+    ("sz002594","比亚迪","汽车"), ("sh601888","中国中免","消费"), ("sh601138","工业富联","消费电子"),
+    ("sz002241","歌尔股份","消费电子"), ("sz002475","立讯精密","消费电子"), ("sh601088","中国神华","煤炭"),
+    ("sh601225","陕西煤业","煤炭"), ("sz002352","顺丰控股","物流"), ("sh600011","华能国际","电力"),
+    ("sh600900","长江电力","电力"), ("sh601985","中国核电","电力"), ("sh600089","特变电工","电网设备"),
+    ("sh600406","国电南瑞","电网设备"), ("sh600519","贵州茅台","白酒"), ("sh600809","山西汾酒","白酒"),
+    ("sz000858","五粮液","白酒"), ("sh600938","中国海油","石油石化"), ("sh601857","中国石油","石油石化"),
+    ("sh601111","中国国航","航空"), ("sh601919","中远海控","航运"), ("sh688111","金山办公","软件"),
+    ("sz002230","科大讯飞","软件"), ("sh600941","中国移动","通信"), ("sz000063","中兴通讯","通信"),
+    ("sh600019","宝钢股份","钢铁"), ("sh600036","招商银行","银行"), ("sh601166","兴业银行","银行"),
+    ("sh601288","农业银行","银行"), ("sh601398","工商银行","银行"), ("sh601939","建设银行","银行"),
+    ("sz002466","天齐锂业","锂电"), ("sh600887","伊利股份","食品"), ("sh603288","海天味业","食品"),
+    ("sz002714","牧原股份","食品"),
+]
+LEADER_INDUSTRY = {c: ind for c, _, ind in LEADERS}
+ASHARE_EXTRA = [(c, n) for c, n, _ in LEADERS if c not in {x for x, _ in ASHARE_ALL}]
 
 # 美股20/外盘期货8/国内期货21, 与工作台池一致(2026-12-31 getscan核对)
 US = [("^NDX","纳斯达克100"),("^DJI","道琼斯"),("SPY","SPY"),("DIA","DIA"),("^GSPC","标普500"),
@@ -349,7 +379,7 @@ def scan():
             except Exception as ex:
                 out["errors"].append(f"{futs[fut]}: {ex}")
     today = now.strftime("%Y-%m-%d")
-    realtime = fetch_ashare_realtime([c for c, _ in ASHARE_ALL])
+    realtime = fetch_ashare_realtime([c for c, _ in ASHARE_ALL + ASHARE_EXTRA])
     def one_ashare(item):
         code, name = item
         last = None
@@ -392,13 +422,14 @@ def scan():
                                                     + [g(rt["volume"]), prev[9], prev[10],
                                                        prev[11], prev[12]]]
                 return {"symbol": name, "code": code, "candle_close": last_day,
-                        "stale": stale, **r, **extra}
+                        "stale": stale, "leader": code in LEADER_INDUSTRY,
+                        "industry": LEADER_INDUSTRY.get(code), "in_pool": code in {c for c,_ in ASHARE_ALL}, **r, **extra}
             except Exception as ex:
                 last = ex
                 time.sleep(1 + attempt)
         raise RuntimeError(f"{name}({code}): {last}")
     with ThreadPoolExecutor(max_workers=20) as ex:
-        futs = {ex.submit(one_ashare, it): it for it in ASHARE_ALL}
+        futs = {ex.submit(one_ashare, it): it for it in ASHARE_ALL + ASHARE_EXTRA}
         for fut in as_completed(futs):
             try:
                 out["ashare"].append(fut.result())

@@ -50,6 +50,7 @@ h2 small{color:var(--faint);font-size:11px;font-weight:500;white-space:nowrap}
 .sub{color:var(--muted);font-size:11.5px;margin-top:5px;line-height:1.55}
 .sub b{color:#d5dfeb;font-weight:700}.sub .dn{color:#ff9d9f}.sub .up{color:#8fe3bd}
 .tapHint{color:var(--gold2);font-weight:700;float:right}
+.subTabs{display:flex;gap:6px;margin:0 0 9px}.subTab{flex:1;border:1px solid var(--line);background:var(--panel);color:#c9d5e3;border-radius:9px;padding:8px 4px;font-size:13px;font-weight:700;cursor:pointer}.subTab.active{background:linear-gradient(180deg,#f5c542,#e8ae08);color:#191300;border-color:#f5c542}.leaderTag{color:var(--gold2);font-size:10.5px;font-weight:800;border:1px solid #8a6408;border-radius:5px;padding:1px 5px;white-space:nowrap}
 .empty{color:var(--muted);font-size:13px;padding:20px 14px;text-align:center;background:var(--panel);border:1px dashed #2e3d52;border-radius:11px;line-height:1.7}
 .empty b{color:var(--text)}
 footer{color:var(--faint);font-size:11.5px;line-height:1.7;margin-top:18px;border-top:1px solid var(--line);padding-top:11px}
@@ -86,13 +87,13 @@ footer{color:var(--faint);font-size:11.5px;line-height:1.7;margin-top:18px;borde
 <div class="stats">
 <div class="stat sig"><b id="stSig">–</b><span>正式信号 8/8</span></div>
 <div class="stat warn"><b id="stWarn">–</b><span>预警 6-7/8</span></div>
-<div class="stat pool"><b>344</b><span>扫描标的 · 五市场</span></div>
+<div class="stat pool"><b>347</b><span>扫描标的 · 五市场</span></div>
 </div>
 </header>
 <div id="stale"></div>
 <nav class="tabs" id="tabs"></nav>
 <section class="page" data-page="crypto"><h2><span class="name">加密</span><small>21个永续 · 4小时 · 多空</small></h2><div id="crypto"></div></section>
-<section class="page" data-page="ashare"><h2><span class="name">A股</span><small>274只 · 日线 · 只做多</small></h2><div id="ashare"></div></section>
+<section class="page" data-page="ashare"><h2><span class="name">A股</span><small id="ashareMeta">274只全池 · 日线 · 只做多</small></h2><div class="subTabs"><button class="subTab active" data-ashare="all">全池</button><button class="subTab" data-ashare="leader">龙头股 73只 · 30行业</button></div><div id="ashare"></div></section>
 <section class="page" data-page="cnfutures"><h2><span class="name">国内期货</span><small>21只 · 日线 · 多空</small></h2><div id="cnfutures"></div></section>
 <section class="page" data-page="us"><h2><span class="name">美股</span><small>20只 · 日线 · 多空</small></h2><div id="us"></div></section>
 <section class="page" data-page="futures"><h2><span class="name">外盘期货</span><small>8只 · 日线 · 多空</small></h2><div id="futures"></div></section>
@@ -134,7 +135,7 @@ function card(r,market){
   const stopBad=(r.stop_pct<0.6||r.stop_pct>3)?' <b style="color:#ff9d9f">止损超限·不可做</b>':'';
   const cid='ch'+(chartSeq++); if(r.chart)CHARTS[cid]={r:r,isSig:isSig}; CALC[cid]={r:r,market:market};
   return '<div class="card '+r.side+(isSig?' sig':'')+'" data-chart="'+cid+'">'
-    +'<div class="row"><span class="nameWrap"><span class="sym">'+r.symbol+'</span>'+(r.code?'<span class="code">'+r.code+'</span>':'')+'</span>'
+    +'<div class="row"><span class="nameWrap"><span class="sym">'+r.symbol+'</span>'+(r.code?'<span class="code">'+r.code+'</span>':'')+(r.leader?'<span class="leaderTag">龙头'+(r.industry?'·'+r.industry:'')+'</span>':'')+'</span>'
     +'<span class="badges">'+side+badge+'</span></div>'
     +'<div class="row2"><span class="price"><b>'+fmt(r.live_price||r.close)+'</b></span>'
     +'<span class="priceMeta">'+(r.intraday?'现价 '+r.live_time+' 盘中'+(r.live_pct!=null?' '+(r.live_pct>=0?'+':'')+r.live_pct+'%':'')+' · 判定K线 '+r.candle_close+'已收盘':'K线 '+r.candle_close+(r.stale?' · 休市/过期':'')+(r.source?' · '+r.source:''))+'</span></div>'
@@ -302,7 +303,13 @@ fetch('candidates_8of8.json?t='+Date.now()).then(r=>r.json()).then(d=>{
   if(Date.now()-t>6*3600*1000)document.getElementById('stale').innerHTML='<div class="warn">⚠️ 数据已过期（超过6小时没更新），不要按这个做单。</div>';
   const markets=[['crypto','加密'],['ashare','A股'],['cnfutures','国内期货'],['us','美股'],['futures','外盘期货']];
   let sig=0,warn=0;
-  markets.forEach(([k])=>{section(document.getElementById(k),d[k],k);
+  let ashareMode='all';
+  function renderAshare(){const rows=(d.ashare||[]).filter(r=>ashareMode==='leader'?r.leader:r.in_pool!==false);
+    section(document.getElementById('ashare'),rows,'ashare');
+    document.getElementById('ashareMeta').textContent=ashareMode==='leader'?'龙头73只 · 30行业 · 日线 · 只做多':'274只全池 · 日线 · 只做多';
+    document.querySelectorAll('.subTab').forEach(b=>b.classList.toggle('active',b.dataset.ashare===ashareMode));}
+  document.querySelectorAll('.subTab').forEach(b=>b.addEventListener('click',()=>{ashareMode=b.dataset.ashare;renderAshare()}));
+  markets.forEach(([k])=>{if(k==='ashare')renderAshare();else section(document.getElementById(k),d[k],k);
     (d[k]||[]).forEach(r=>{if(r.score===8&&!r.stale)sig++;else if(r.score===6||r.score===7)warn++})});
   document.getElementById('stSig').textContent=sig;
   document.getElementById('stWarn').textContent=warn;

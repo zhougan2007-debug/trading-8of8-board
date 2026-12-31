@@ -12,7 +12,13 @@ h1 .gold{color:#f0b90b}
 .live{flex:none;font-size:11px;color:#2ecc71;border:1px solid #1f4d33;background:#0f2418;border-radius:999px;padding:4px 10px}
 .live::before{content:"●";margin-right:5px;font-size:9px}
 .warn{background:#4a3200;color:#ffd27a;padding:9px 12px;border-radius:10px;font-size:13px;margin-top:12px;border:1px solid #7a5500}
-.summary{display:grid;grid-template-columns:repeat(5,1fr);gap:7px;margin:14px 0 4px}
+.tabs{position:sticky;top:0;z-index:10;display:grid;grid-template-columns:repeat(5,1fr);gap:5px;margin:12px -2px 4px;padding:8px 2px;background:rgba(12,15,20,.92);backdrop-filter:blur(8px)}
+.tab{appearance:none;border:1px solid #26303d;background:linear-gradient(180deg,#171e28,#12171f);color:#aeb9c6;border-radius:11px;padding:9px 2px;font-size:13px;font-weight:700;cursor:pointer;text-align:center;line-height:1.25}
+.tab small{display:block;font-size:10px;color:#72808f;font-weight:400;margin-top:2px}
+.tab.active{background:#f0b90b;color:#1a1400;border-color:#f0b90b}
+.tab.active small{color:#5c4a00}
+.page{display:none}.page.active{display:block}
+.summary{display:none}
 .sum{background:linear-gradient(180deg,#171e28,#12171f);border:1px solid #26303d;border-radius:12px;padding:9px 4px;text-align:center}
 .sum b{display:block;font-size:17px;color:#f0b90b}
 .sum span{font-size:11px;color:#8b98a8}
@@ -40,11 +46,12 @@ footer{color:#72808f;font-size:12px;line-height:1.7;margin-top:22px;border-top:1
 <div id="stale"></div>
 <div class="summary" id="summary"></div>
 
-<h2>加密 <small>21个永续 · 4小时 · 多空</small></h2><div id="crypto"></div>
-<h2>A股 <small>274只 · 日线 · 只做多</small></h2><div id="ashare"></div>
-<h2>国内期货 <small>21只 · 日线 · 多空</small></h2><div id="cnfutures"></div>
-<h2>美股 <small>20只 · 日线 · 多空</small></h2><div id="us"></div>
-<h2>外盘期货 <small>8只 · 日线 · 多空</small></h2><div id="futures"></div>
+<nav class="tabs" id="tabs"></nav>
+<section class="page" data-page="crypto"><h2>加密 <small>21个永续 · 4小时 · 多空</small></h2><div id="crypto"></div></section>
+<section class="page" data-page="ashare"><h2>A股 <small>274只 · 日线 · 只做多</small></h2><div id="ashare"></div></section>
+<section class="page" data-page="cnfutures"><h2>国内期货 <small>21只 · 日线 · 多空</small></h2><div id="cnfutures"></div></section>
+<section class="page" data-page="us"><h2>美股 <small>20只 · 日线 · 多空</small></h2><div id="us"></div></section>
+<section class="page" data-page="futures"><h2>外盘期货 <small>8只 · 日线 · 多空</small></h2><div id="futures"></div></section>
 
 <footer>严格8/8才算正式信号，7/8只观察不进场。回踩不破，不是突破做单。<br>
 本页只读，不含持仓/账户，不下单；主力系统在 Muse 交易工作台，判定以工作台为准。</footer>
@@ -66,11 +73,20 @@ fetch('candidates_8of8.json?t='+Date.now()).then(r=>r.json()).then(d=>{
   document.getElementById('meta').textContent='更新于 '+d.updated_at+' · GitHub Actions自动扫描，可能晚几分钟';
   const t=Date.parse(d.updated_at.replace(' 北京时间','').replace(' ','T')+'+08:00');
   if(Date.now()-t>6*3600*1000)document.getElementById('stale').innerHTML='<div class="warn">⚠️ 数据已过期（超过6小时没更新），不要按这个做单。</div>';
-  const markets=[['crypto','加密'],['ashare','A股'],['cnfutures','国内期货'],['us','美股'],['futures','外盘']];
-  document.getElementById('summary').innerHTML=markets.map(([k,label])=>{
-    const rows=d[k]||[],sig=rows.filter(r=>r.score===8&&!r.stale).length,warn=rows.filter(r=>r.score===7).length;
-    return '<div class="sum"><b>'+sig+'<span style="color:#72808f;font-size:12px"> / '+warn+'</span></b><span>'+label+' 信号/预警</span></div>';
-  }).join('');
+  const markets=[['crypto','加密'],['ashare','A股'],['cnfutures','国内期货'],['us','美股'],['futures','外盘期货']];
   markets.forEach(([k])=>section(document.getElementById(k),d[k]));
+  const tabs=document.getElementById('tabs');
+  tabs.innerHTML=markets.map(([k,label])=>{
+    const rows=d[k]||[],sig=rows.filter(r=>r.score===8&&!r.stale).length,warn=rows.filter(r=>r.score===7).length;
+    return '<button class="tab" data-tab="'+k+'">'+label+'<small>'+sig+'信号 · '+warn+'预警</small></button>';
+  }).join('');
+  function show(k){
+    if(!markets.some(m=>m[0]===k))k='crypto';
+    document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('active',t.dataset.tab===k));
+    document.querySelectorAll('.page').forEach(pg=>pg.classList.toggle('active',pg.dataset.page===k));
+    history.replaceState(null,'','#'+k); window.scrollTo(0,0);
+  }
+  tabs.addEventListener('click',e=>{const b=e.target.closest('.tab');if(b)show(b.dataset.tab)});
+  show(location.hash.slice(1)||'crypto');
 }).catch(e=>{document.getElementById('meta').textContent='数据加载失败：'+e});
 </script></body></html>

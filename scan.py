@@ -261,7 +261,7 @@ def judge(rows, allow_short, slope_lookback):
                 c > o and c > e13 and c > ph and c <= e13 + 1.5 * atr,
                 45 <= rsi <= 68,
             ]
-            swing = min(r[2] for r in rows[i-9:i+1])
+            swing = min(r[2] for r in rows[i-7:i+1])  # 与工作台一致: 近8根回踩低点
             stop = swing - 0.2 * atr
             if abs(c - top) / c <= 0.01:
                 stop = min(stop, e169 - 0.3 * atr)
@@ -275,7 +275,7 @@ def judge(rows, allow_short, slope_lookback):
                 c < o and c < e13 and c < pl and c >= e13 - 1.5 * atr,
                 32 <= rsi <= 55,
             ]
-            swing = max(r[1] for r in rows[i-9:i+1])
+            swing = max(r[1] for r in rows[i-7:i+1])  # 与工作台一致: 近8根回踩高点
             stop = swing + 0.2 * atr
             if abs(c - bot) / c <= 0.01:
                 stop = max(stop, e169 + 0.3 * atr)

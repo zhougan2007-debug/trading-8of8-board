@@ -403,9 +403,18 @@ document.addEventListener('click',e=>{
   if(open){const cv=document.getElementById(cid);drawChart(cv,info.r,info.isSig,PLAN[cid]||null);cv.classList.remove('chartReveal');void cv.offsetWidth;cv.classList.add('chartReveal');}
 });
 fetch('candidates_8of8.json?t='+Date.now()).then(r=>r.json()).then(d=>{
-  document.getElementById('meta').textContent='更新于 '+d.updated_at+' · GitHub Actions自动扫描，可能晚几分钟';
   const t=Date.parse(d.updated_at.replace(' 北京时间','').replace(' ','T')+'+08:00');
-  if(Date.now()-t>6*3600*1000)document.getElementById('stale').innerHTML='<div class="warn">⚠️ 数据已过期（超过6小时没更新），不要按这个做单。</div>';
+  function nextUpdate(){const bj=new Date(Date.now()+8*3600*1000);const slots=[[0,5,0],[4,5,0],[8,5,0],[9,35,1],[12,5,0],[14,5,1],[15,10,1],[16,5,0],[16,10,1],[20,5,0]];
+    for(let add=0;add<4;add++){const day=new Date(bj.getTime()+add*86400*1000);const wd=day.getUTCDay();
+      for(const [h,m,wdOnly] of slots){if(wdOnly&&(wd===0||wd===6))continue;
+        const cand=Date.UTC(day.getUTCFullYear(),day.getUTCMonth(),day.getUTCDate(),h,m)-8*3600*1000;
+        if(cand>Date.now())return cand;}}return null}
+  function renderMeta(){const nxt=nextUpdate();const mins=nxt?Math.max(0,Math.round((nxt-Date.now())/60000)):null;
+    const nxtTxt=nxt?new Date(nxt+8*3600*1000).toISOString().slice(11,16):'';
+    document.getElementById('meta').textContent='更新于 '+d.updated_at+' · 下次更新约 '+nxtTxt+'（'+mins+'分钟后）· 页面每5分钟自动查新数据';
+    if(Date.now()-t>4.75*3600*1000)document.getElementById('stale').innerHTML='<div class="warn">⚠️ 数据已过期（超过4小时45分没更新），不要按这个做单。</div>';}
+  renderMeta();setInterval(renderMeta,60000);
+  setInterval(()=>{fetch('candidates_8of8.json?t='+Date.now()).then(r=>r.json()).then(n=>{if(n.updated_at!==d.updated_at)location.reload()}).catch(()=>{})},5*60*1000);
   const markets=[['crypto','加密'],['ashare','A股'],['cnfutures','国内期货'],['us','美股'],['futures','外盘期货']];
   const counts=d.counts||{};
   // 兼容旧版整包数据: 若汇总里带各市场行, 直接用, 不再分文件拉

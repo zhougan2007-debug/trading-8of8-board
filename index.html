@@ -162,6 +162,9 @@ h2{margin-top:16px}h2 .name::before{background:linear-gradient(180deg,#ffe27a,#f
 @keyframes skeleton{to{background-position:-220% 0}}
 @media(max-width:420px){h1{font-size:20px}.tabs{top:6px;border-radius:14px}.card{padding-inline:11px 10px 13px}.stat{padding:9px 9px}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.001ms!important;animation-iteration-count:1!important;transition-duration:.001ms!important;scroll-behavior:auto!important}}
+
+.tagRow{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}
+.nameWrap{flex:1 1 auto}.sym{flex:0 1 auto}
 </style></head><body>
 <header>
 <div class="titleRow"><h1><span class="gold">8/8</span> 信号备用看板<span class="ro">只读</span></h1><div class="live"><i></i>自动扫描</div></div>
@@ -218,9 +221,11 @@ function card(r,market,idx){
   const trig=r.only_trigger?'<b style="color:var(--gold2)">只差触发</b> 触发价 '+fmt(r.trigger_price)+' · 还差 '+r.trigger_gap_pct+'% · ':'';
   const stopBad=(r.stop_pct<0.6||r.stop_pct>3)?' <b style="color:#ff9d9f">止损超限·不可做</b>':'';
   const cid='ch'+(chartSeq++); if(r.chart)CHARTS[cid]={r:r,isSig:isSig}; CALC[cid]={r:r,market:market,cid:cid,isSig:isSig};
+  const tags=(r.leader?'<span class="leaderTag">龙头'+(r.industry?'·'+r.industry:'')+'</span>':'')+(r.sector?(r.hot?'<span class="hotTag">🔥热点·'+r.sector+'第'+r.sector_rank+'</span>':'<span class="secTag">'+r.sector+'</span>'):'');
   return '<div class="card '+r.side+(isSig?' sig':'')+'" style="--i:'+Math.min(idx||0,14)+'" data-chart="'+cid+'">'
-    +'<div class="row"><span class="nameWrap"><span class="sym">'+r.symbol+'</span>'+(r.code?'<span class="code">'+r.code+'</span>':'')+(r.leader?'<span class="leaderTag">龙头'+(r.industry?'·'+r.industry:'')+'</span>':'')+(r.sector?(r.hot?'<span class="hotTag">🔥热点·'+r.sector+'第'+r.sector_rank+'</span>':'<span class="secTag">'+r.sector+'</span>'):'')+'</span>'
+    +'<div class="row"><span class="nameWrap"><span class="sym">'+r.symbol+'</span>'+(r.code?'<span class="code">'+r.code+'</span>':'')+'</span>'
     +'<span class="badges">'+side+badge+'</span></div>'
+    +(tags?'<div class="tagRow">'+tags+'</div>':'')
     +'<div class="row2"><span class="price"><b>'+fmt(r.live_price||r.close)+'</b></span>'
     +'<span class="priceMeta">'+(r.intraday?'现价 '+r.live_time+' 盘中'+(r.live_pct!=null?' '+(r.live_pct>=0?'+':'')+r.live_pct+'%':'')+' · 判定K线 '+r.candle_close+'已收盘':'K线 '+r.candle_close+(r.stale?' · 休市/过期':'')+(r.source?' · '+r.source:''))+'</span></div>'
     +((isSig&&r.hot)?'<div class="sub"><b style="color:#ffb02e">🔥 热点板块信号，优先看</b>（'+r.sector+'板块涨幅第'+r.sector_rank+'名，板块均涨 '+(r.sector_pct>=0?'+':'')+r.sector_pct+'%）</div>':'')+'<div class="sub">'+trig+(miss?miss+'<br>':'')+'止损 <b class="dn">'+fmt(r.stop)+'</b>（'+r.stop_pct+'%）'+stopBad+' · 止盈1 <b class="up">'+fmt(r.tp1)+'</b> · 止盈2 <b class="up">'+fmt(r.tp2)+'</b> · RSI <b>'+r.rsi+'</b>'

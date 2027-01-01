@@ -456,10 +456,22 @@ fetch('candidates_8of8.json?t='+Date.now()).then(r=>r.json()).then(d=>{
     function step(t){const k=Math.min(1,(t-t0)/650);el.textContent=Math.round(val*(1-Math.pow(1-k,3)));if(k<1)requestAnimationFrame(step)}
     requestAnimationFrame(step)}
   countUp('stSig',sig);countUp('stWarn',warn);
+  function marketClosed(k){
+    const bj=new Date(Date.now()+8*3600*1000),wd=bj.getUTCDay(),mins=bj.getUTCHours()*60+bj.getUTCMinutes();
+    if(k==='crypto')return false;
+    if(k==='ashare')return wd===0||wd===6||mins<570||(mins>=690&&mins<780)||mins>=900;
+    if(k==='cnfutures')return wd===0||(wd===6&&mins>=180)||(wd>=1&&wd<=5&&((mins>=180&&mins<540)||(mins>=690&&mins<810)||(mins>=900&&mins<1260)));
+    const ny=new Date(new Date().toLocaleString('en-US',{timeZone:'America/New_York'})),nwd=ny.getDay(),nmins=ny.getHours()*60+ny.getMinutes();
+    if(k==='us')return nwd===0||nwd===6||nmins<570||nmins>=960;
+    if(k==='futures')return nwd===6||(nwd===0&&nmins<1080)||(nwd===5&&nmins>=1020);
+    return false}
+  markets.forEach(([k])=>{if(!marketClosed(k))return;
+    const h=document.querySelector('.page[data-page="'+k+'"] h2 small');
+    if(h&&!h.textContent.includes('休市'))h.textContent+=' · 休市';});
   const tabs=document.getElementById('tabs');
   tabs.innerHTML=markets.map(([k,label])=>{
     const c=counts[k]||{};
-    return '<button class="tab" data-tab="'+k+'">'+label+'<small>'+(c.sig||0)+'信号·'+(c.warn||0)+'预警</small></button>';
+    return '<button class="tab" data-tab="'+k+'">'+label+(marketClosed(k)?' · 休市':'')+'<small>'+(c.sig||0)+'信号·'+(c.warn||0)+'预警</small></button>';
   }).join('');
   function show(k){
     if(!markets.some(m=>m[0]===k))k='crypto';

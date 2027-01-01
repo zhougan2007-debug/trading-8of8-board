@@ -51,6 +51,19 @@ h2 small{color:var(--faint);font-size:11px;font-weight:500;white-space:nowrap}
 .sub b{color:#d5dfeb;font-weight:700}.sub .dn{color:#ff9d9f}.sub .up{color:#8fe3bd}
 .tapHint{color:var(--gold2);font-weight:700;float:right}
 .subTabs{display:flex;gap:6px;margin:0 0 9px}.subTab{flex:1;border:1px solid var(--line);background:var(--panel);color:#c9d5e3;border-radius:9px;padding:8px 4px;font-size:13px;font-weight:700;cursor:pointer}.subTab.active{background:linear-gradient(180deg,#f5c542,#e8ae08);color:#191300;border-color:#f5c542}.leaderTag{color:var(--gold2);font-size:10.5px;font-weight:800;border:1px solid #8a6408;border-radius:5px;padding:1px 5px;white-space:nowrap}
+.sectorBox{background:var(--panel);border:1px solid var(--line);border-radius:11px;padding:10px 11px;margin-bottom:10px}
+.sectorHead{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-size:13px;font-weight:800}
+.sectorHead small{color:var(--faint);font-size:10.5px;font-weight:500;white-space:nowrap}
+.sectorRow{display:flex;align-items:baseline;gap:7px;padding:5px 0;border-bottom:1px solid var(--line);font-size:12.5px;min-width:0}
+.sectorRow:last-of-type{border-bottom:none}
+.sectorRow .rk{flex:none;width:16px;color:var(--faint);font-weight:800}
+.sectorRow .sn{font-weight:800;white-space:nowrap}
+.sectorRow .sp{flex:none;font-weight:800}
+.sectorRow .sm{color:var(--muted);font-size:11px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sectorRow.hot .sn{color:#ffb02e}
+.hotTag{color:#ffb02e;font-size:10.5px;font-weight:800;border:1px solid #8a5a08;background:rgba(240,150,11,.12);border-radius:5px;padding:1px 5px;white-space:nowrap}
+.secTag{color:var(--muted);font-size:10.5px;font-weight:700;border:1px solid var(--line);border-radius:5px;padding:1px 5px;white-space:nowrap}
+.sectorNote{color:var(--faint);font-size:10.5px;line-height:1.55;margin-top:6px}
 .empty{color:var(--muted);font-size:13px;padding:20px 14px;text-align:center;background:var(--panel);border:1px dashed #2e3d52;border-radius:11px;line-height:1.7}
 .empty b{color:var(--text)}
 footer{color:var(--faint);font-size:11.5px;line-height:1.7;margin-top:18px;border-top:1px solid var(--line);padding-top:11px}
@@ -95,7 +108,7 @@ footer{color:var(--faint);font-size:11.5px;line-height:1.7;margin-top:18px;borde
 <div id="stale"></div>
 <nav class="tabs" id="tabs"></nav>
 <section class="page" data-page="crypto"><h2><span class="name">加密</span><small>21个永续 · 4小时 · 多空</small></h2><div id="crypto"></div></section>
-<section class="page" data-page="ashare"><h2><span class="name">A股</span><small id="ashareMeta">274只全池 · 日线 · 只做多</small></h2><div class="subTabs"><button class="subTab active" data-ashare="all">全池</button><button class="subTab" data-ashare="leader">龙头股 73只 · 30行业</button></div><div id="ashare"></div></section>
+<section class="page" data-page="ashare"><h2><span class="name">A股</span><small id="ashareMeta">274只全池 · 日线 · 只做多</small></h2><div id="sectors"></div><div class="subTabs"><button class="subTab active" data-ashare="all">全池</button><button class="subTab" data-ashare="leader">龙头股 73只 · 30行业</button></div><div id="ashare"></div></section>
 <section class="page" data-page="cnfutures"><h2><span class="name">国内期货</span><small>21只 · 日线 · 多空</small></h2><div id="cnfutures"></div></section>
 <section class="page" data-page="us"><h2><span class="name">美股</span><small>20只 · 日线 · 多空</small></h2><div id="us"></div></section>
 <section class="page" data-page="futures"><h2><span class="name">外盘期货</span><small>8只 · 日线 · 多空</small></h2><div id="futures"></div></section>
@@ -139,11 +152,11 @@ function card(r,market){
   const stopBad=(r.stop_pct<0.6||r.stop_pct>3)?' <b style="color:#ff9d9f">止损超限·不可做</b>':'';
   const cid='ch'+(chartSeq++); if(r.chart)CHARTS[cid]={r:r,isSig:isSig}; CALC[cid]={r:r,market:market,cid:cid,isSig:isSig};
   return '<div class="card '+r.side+(isSig?' sig':'')+'" data-chart="'+cid+'">'
-    +'<div class="row"><span class="nameWrap"><span class="sym">'+r.symbol+'</span>'+(r.code?'<span class="code">'+r.code+'</span>':'')+(r.leader?'<span class="leaderTag">龙头'+(r.industry?'·'+r.industry:'')+'</span>':'')+'</span>'
+    +'<div class="row"><span class="nameWrap"><span class="sym">'+r.symbol+'</span>'+(r.code?'<span class="code">'+r.code+'</span>':'')+(r.leader?'<span class="leaderTag">龙头'+(r.industry?'·'+r.industry:'')+'</span>':'')+(r.sector?(r.hot?'<span class="hotTag">🔥热点·'+r.sector+'第'+r.sector_rank+'</span>':'<span class="secTag">'+r.sector+'</span>'):'')+'</span>'
     +'<span class="badges">'+side+badge+'</span></div>'
     +'<div class="row2"><span class="price"><b>'+fmt(r.live_price||r.close)+'</b></span>'
     +'<span class="priceMeta">'+(r.intraday?'现价 '+r.live_time+' 盘中'+(r.live_pct!=null?' '+(r.live_pct>=0?'+':'')+r.live_pct+'%':'')+' · 判定K线 '+r.candle_close+'已收盘':'K线 '+r.candle_close+(r.stale?' · 休市/过期':'')+(r.source?' · '+r.source:''))+'</span></div>'
-    +'<div class="sub">'+trig+(miss?miss+'<br>':'')+'止损 <b class="dn">'+fmt(r.stop)+'</b>（'+r.stop_pct+'%）'+stopBad+' · 止盈1 <b class="up">'+fmt(r.tp1)+'</b> · 止盈2 <b class="up">'+fmt(r.tp2)+'</b> · RSI <b>'+r.rsi+'</b>'
+    +((isSig&&r.hot)?'<div class="sub"><b style="color:#ffb02e">🔥 热点板块信号，优先看</b>（'+r.sector+'板块涨幅第'+r.sector_rank+'名，板块均涨 '+(r.sector_pct>=0?'+':'')+r.sector_pct+'%）</div>':'')+'<div class="sub">'+trig+(miss?miss+'<br>':'')+'止损 <b class="dn">'+fmt(r.stop)+'</b>（'+r.stop_pct+'%）'+stopBad+' · 止盈1 <b class="up">'+fmt(r.tp1)+'</b> · 止盈2 <b class="up">'+fmt(r.tp2)+'</b> · RSI <b>'+r.rsi+'</b>'
     +'<button class="calcBtn" data-calc="'+cid+'">仓位</button>'+(r.chart?'<span class="tapHint">K线 ▾</span>':'')+'</div>'
     +(r.chart?'<div class="chartWrap">'+ohlcHtml(r)+'<canvas id="'+cid+'"></canvas><div class="legend">'
       +'<span><i style="background:#f0b90b"></i>EMA13 '+fmt(r.chart[r.chart.length-1][4])+'</span><span><i style="background:#4da3ff"></i>EMA55 '+fmt(r.chart[r.chart.length-1][5])+'</span>'
@@ -152,7 +165,7 @@ function card(r,market){
     +'</div>';
 }
 function section(el,rows,market){
-  const show=(rows||[]).filter(r=>r.score>=6).sort((a,b)=>((b.score===8)-(a.score===8))||((b.only_trigger?1:0)-(a.only_trigger?1:0))||(b.score-a.score)||((a.trigger_gap_pct??99)-(b.trigger_gap_pct??99)));
+  const show=(rows||[]).filter(r=>r.score>=6).sort((a,b)=>((b.score===8)-(a.score===8))||(((b.score===8&&b.hot)?1:0)-((a.score===8&&a.hot)?1:0))||((b.only_trigger?1:0)-(a.only_trigger?1:0))||((b.hot?1:0)-(a.hot?1:0))||(b.score-a.score)||((a.trigger_gap_pct??99)-(b.trigger_gap_pct??99)));
   el.innerHTML=show.length?'<div class="list">'+show.map(r=>card(r,market)).join('')+'</div>':'<div class="empty"><b>暂无信号</b><br>没有8/8，也没有6-7/8预警，继续等。</div>';
   return show;
 }
@@ -329,7 +342,17 @@ fetch('candidates_8of8.json?t='+Date.now()).then(r=>r.json()).then(d=>{
     if(!counts[k])counts[k]={sig:d[k].filter(r=>r.score===8&&!r.stale).length,
       warn:d[k].filter(r=>r.score===6||r.score===7).length}}});
   let ashareMode='all';
-  function renderAshare(){const rows=(loaded.ashare||[]).filter(r=>ashareMode==='leader'?r.leader:r.in_pool!==false);
+  let ashareSectors=null,ashareSectorDate=null;
+  function renderSectors(){
+    const el=document.getElementById('sectors');
+    if(!ashareSectors||!ashareSectors.length){el.innerHTML='';return}
+    el.innerHTML='<div class="sectorBox"><div class="sectorHead"><span>🔥 热点板块排名</span><small>'+(ashareSectorDate||'')+' · 池内自算</small></div>'
+      +ashareSectors.map(s=>'<div class="sectorRow'+(s.hot?' hot':'')+'"><span class="rk">'+s.rank+'</span><span class="sn">'+s.name+(s.hot?' 🔥':'')+'</span>'
+        +'<span class="sp" style="color:'+(s.avg_pct>=0?'#ff7a7d':'#3ddc97')+'">'+(s.avg_pct>=0?'+':'')+s.avg_pct+'%</span>'
+        +'<span class="sm">成交 '+s.amount_yi+'亿 · 涨 '+s.up+'/'+s.n+' · 领涨 '+s.top+' '+(s.top_pct>=0?'+':'')+s.top_pct+'%</span></div>').join('')
+      +'<div class="sectorNote">板块涨幅=池内成分股当日涨跌均值，成交额=池内合计。前5名且均涨为正标🔥热点，个股行有标注；同天多个信号优先看热点板块的。只作优先参考，不改8/8判定。</div></div>';
+  }
+  function renderAshare(){renderSectors();const rows=(loaded.ashare||[]).filter(r=>ashareMode==='leader'?r.leader:r.in_pool!==false);
     section(document.getElementById('ashare'),rows,'ashare');
     document.getElementById('ashareMeta').textContent=ashareMode==='leader'?'龙头73只 · 30行业 · 日线 · 只做多':'274只全池 · 日线 · 只做多';
     document.querySelectorAll('.subTab').forEach(b=>b.classList.toggle('active',b.dataset.ashare===ashareMode));}
@@ -342,7 +365,7 @@ fetch('candidates_8of8.json?t='+Date.now()).then(r=>r.json()).then(d=>{
     el.innerHTML='<div class="empty">加载中…</div>';
     fetch('data_'+k+'.json?v='+encodeURIComponent(d.updated_at))
       .then(r=>{if(!r.ok)throw new Error(r.status);return r.json()})
-      .then(m=>{loaded[k]=m.rows||[];renderMarket(k)})
+      .then(m=>{loaded[k]=m.rows||[];if(k==='ashare'){ashareSectors=m.sectors||null;ashareSectorDate=m.sector_date||null}renderMarket(k)})
       .catch(e=>{loading[k]=false;el.innerHTML='<div class="empty">数据加载失败：'+e+'，点页签重试。</div>'});
   }
   document.querySelectorAll('.subTab').forEach(b=>b.addEventListener('click',()=>{ashareMode=b.dataset.ashare;if(loaded.ashare)renderAshare();else loadMarket('ashare')}));

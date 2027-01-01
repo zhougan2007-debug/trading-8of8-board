@@ -118,6 +118,78 @@ LEADERS = [
 LEADER_INDUSTRY = {c: ind for c, _, ind in LEADERS}
 ASHARE_EXTRA = [(c, n) for c, n, _ in LEADERS if c not in {x for x, _ in ASHARE_ALL}]
 
+
+# 热点板块: 池内261只+龙头补充3只按行业分组(自算, 不依赖外部板块接口)
+# 板块涨幅=池内成分股当日涨跌幅均值, 成交额=池内成分股成交额合计; 只作优先参考, 不改8/8判定
+SECTOR_GROUPS = {
+ "银行":"sz000001 sz002142 sh600000 sh600015 sh600016 sh600036 sh600919 sh600926 sh601009 sh601077 sh601166 sh601169 sh601229 sh601288 sh601328 sh601398 sh601658 sh601818 sh601838 sh601916 sh601939 sh601988 sh601998",
+ "券商":"sz000166 sz000776 sz002736 sz300059 sh600030 sh600958 sh600999 sh601066 sh601211 sh601377 sh601456 sh601688 sh601788 sh601881 sh601901 sh601995",
+ "保险":"sh601318 sh601319 sh601336 sh601601 sh601628",
+ "白酒":"sz000568 sz000858 sz002304 sh600519 sh600809",
+ "食品":"sz000895 sz002714 sh600887 sh603288 sz300999",
+ "农业":"sz002311 sz300498",
+ "医药":"sz000538 sz000963 sz002001 sz002294 sz002422 sz300015 sz300760 sh600196 sh600276 sh600436 sh603259",
+ "半导体":"sz002049 sz002156 sz002371 sz300316 sz300604 sz300661 sh600460 sh600584 sh603501 sh603893 sh603986 sh688008 sh688012 sh688126 sh688256 sh688396 sh688521 sh688981",
+ "消费电子":"sz000100 sz000725 sz002236 sz002241 sz002384 sz002415 sz002463 sz002475 sz002600 sz002916 sz002938 sz300408 sz300433 sz300476 sz300857 sz300866 sh600183 sh601138 sh603228 sh603256 sh688036",
+ "通信":"sz000988 sz000063 sz000938 sz002281 sz300308 sz300394 sz300442 sz300502 sh600050 sh600522 sh600941 sh601869",
+ "软件":"sz000977 sz002230 sz300033 sz300418 sz300803 sh601360 sh603019 sh688111",
+ "传媒":"sz002027 sz002558 sz002602",
+ "新能源":"sz002202 sz300274 sh600438 sh601012",
+ "锂电":"sz002074 sz002460 sz002466 sz002709 sz300014 sz300450 sz300750",
+ "汽车":"sz000625 sz002594 sz002920 sh600066 sh600104 sh600660 sh600741 sh601127 sh601238 sh601633 sh601689",
+ "家电":"sz000333 sz000651 sz002050 sh600690",
+ "电力":"sz000958 sz002128 sz003816 sh600011 sh600023 sh600025 sh600027 sh600236 sh600674 sh600795 sh600886 sh600900 sh601985",
+ "电网设备":"sz002028 sh600089 sh600406 sh600875 sh601727 sh601877",
+ "煤炭":"sh600188 sh601088 sh601225 sh601898",
+ "石油石化":"sz000617 sh600028 sh600803 sh600938 sh601857",
+ "有色":"sz000408 sz000630 sz000657 sz000807 sz000975 sz002379 sz002532 sh600111 sh600219 sh600362 sh600489 sh600547 sh600549 sh601168 sh601600 sh601899 sh603799 sh603993",
+ "钢铁":"sz000708 sh600010 sh600019",
+ "化工":"sz000301 sz002080 sz002493 sz002648 sh600160 sh600176 sh600309 sh600346 sh600426 sh600989 sh603260",
+ "机械":"sz002837 sz000157 sz000338 sz000425 sz002008 sz002353 sz300124 sh600031 sh601100 sh601766",
+ "军工":"sz000768 sz002179 sz002625 sz302132 sh600118 sh600150 sh600372 sh600482 sh600760 sh600893 sh601698",
+ "地产链":"sz001979 sz000002 sh600039 sh600048 sh600585 sh601186 sh601390 sh601618 sh601668 sh601669 sh601800",
+ "交通航运":"sz001965 sh600009 sh600018 sh600026 sh601006 sh601018 sh601816 sh601872 sh601919",
+ "航空":"sh600029 sh600115 sh600221 sh601111",
+ "物流":"sz002352 sh600233",
+ "消费":"sh600415 sh601888",
+}
+SECTOR = {c: name for name, codes in SECTOR_GROUPS.items() for c in codes.split()}
+
+def compute_sectors(realtime, name_of):
+    """用新浪实时涨跌/成交额自算板块排名。返回(板块列表, 日期)。
+    热点=涨幅前5且均值>0的板块。无实时数据返回([], None), 页面不显示板块区。"""
+    agg = {}
+    date = None
+    for code, sector in SECTOR.items():
+        rt = realtime.get(code)
+        if not rt or not rt.get("prev_close"):
+            continue
+        date = rt["date"]
+        pct = (rt["price"] / rt["prev_close"] - 1) * 100
+        a = agg.setdefault(sector, {"name": sector, "n": 0, "up": 0,
+                                    "pct_sum": 0.0, "amount": 0.0,
+                                    "top": None, "top_pct": -999})
+        a["n"] += 1
+        a["up"] += 1 if pct > 0 else 0
+        a["pct_sum"] += pct
+        a["amount"] += rt.get("amount") or 0
+        if pct > a["top_pct"]:
+            a["top_pct"] = pct
+            a["top"] = name_of.get(code, code)
+    rows = []
+    for a in agg.values():
+        if a["n"] < 2:
+            continue
+        rows.append({"name": a["name"], "n": a["n"], "up": a["up"],
+                     "avg_pct": round(a["pct_sum"] / a["n"], 2),
+                     "amount_yi": round(a["amount"] / 1e8, 1),
+                     "top": a["top"], "top_pct": round(a["top_pct"], 2)})
+    rows.sort(key=lambda r: -r["avg_pct"])
+    for i, r in enumerate(rows):
+        r["rank"] = i + 1
+        r["hot"] = i < 5 and r["avg_pct"] > 0
+    return rows, date
+
 # 美股20/外盘期货8/国内期货21, 与工作台池一致(2026-12-31 getscan核对)
 US = [("^NDX","纳斯达克100"),("^DJI","道琼斯"),("SPY","SPY"),("DIA","DIA"),("^GSPC","标普500"),
       ("NVDA","英伟达"),("MSFT","微软"),("AMZN","亚马逊"),("AAPL","苹果"),("QQQ","QQQ"),
@@ -302,7 +374,7 @@ def fetch_ashare_realtime(codes):
                     continue
                 out[code] = {"open": float(f[1]), "prev_close": float(f[2]),
                              "price": price, "high": float(f[4]),
-                             "low": float(f[5]), "volume": float(f[8] or 0),
+                             "low": float(f[5]), "volume": float(f[8] or 0), "amount": float(f[9] or 0),
                              "date": f[30], "time": f[31]}
             except Exception:
                 continue
@@ -461,6 +533,20 @@ def scan():
             except Exception as ex:
                 out["errors"].append(str(ex))
 
+    # 热点板块(池内自算): 标注每只A股所属板块/排名/是否热点, 只作优先参考不改判定
+    name_of = dict(ASHARE_ALL + ASHARE_EXTRA)
+    sectors, sector_date = compute_sectors(realtime, name_of)
+    sec_by_name = {r["name"]: r for r in sectors}
+    for r in out["ashare"]:
+        sec = SECTOR.get(r.get("code"))
+        info = sec_by_name.get(sec) if sec else None
+        r["sector"] = sec
+        r["sector_rank"] = info["rank"] if info else None
+        r["sector_pct"] = info["avg_pct"] if info else None
+        r["hot"] = bool(info and info["hot"])
+    out["sectors"] = sectors[:10]
+    out["sector_date"] = sector_date
+
     def scan_daily(key, pool, fetcher, stale_fn, source):
         def one(item):
             code, name = item
@@ -543,9 +629,17 @@ def scan():
                lambda d: d < str(expected_futures()), "Yahoo")
     for key in ("crypto", "ashare", "cnfutures", "us", "futures"):
         # 与工作台一致排序: 正式信号在前, 只差触发优先, 再按分数/离触发价近
-        out[key].sort(key=lambda r: (0 if r["score"] == 8 else 1,
-                                     0 if r.get("only_trigger") else 1,
-                                     -r["score"], r.get("trigger_gap_pct", 99)))
+        # A股额外: 同档内热点板块优先(只排顺序, 不改判定)
+        if key == "ashare":
+            out[key].sort(key=lambda r: (0 if r["score"] == 8 else 1,
+                                         0 if (r["score"] == 8 and r.get("hot")) else 1,
+                                         0 if r.get("only_trigger") else 1,
+                                         0 if r.get("hot") else 1,
+                                         -r["score"], r.get("trigger_gap_pct", 99)))
+        else:
+            out[key].sort(key=lambda r: (0 if r["score"] == 8 else 1,
+                                         0 if r.get("only_trigger") else 1,
+                                         -r["score"], r.get("trigger_gap_pct", 99)))
     return out
 
 ALERT_STATE = "alert_state.json"
@@ -584,7 +678,9 @@ def alert_new_signals(data):
              f"发出时间 {now.strftime('%Y-%m-%d %H:%M:%S')} 北京时间。", ""]
     for market, r in fresh:
         side = "做多" if r["side"] == "long" else "做空"
-        lines += [f"【{MARKET_CN[market]}】{r['symbol']} {side} 8/8",
+        hot = (f" 🔥热点板块·{r['sector']}第{r['sector_rank']}名, 优先看"
+               if r.get("hot") else "")
+        lines += [f"【{MARKET_CN[market]}】{r['symbol']} {side} 8/8{hot}",
                   f"入场参考(收盘) {r['close']}  止损 {r['stop']:.6g}"
                   f"(距离{r['stop_pct']}%)",
                   f"止盈1(2R平半) {r['tp1']:.6g}  止盈2(3.5R) {r['tp2']:.6g}",
@@ -624,9 +720,12 @@ if __name__ == "__main__":
                        "sig": sum(1 for r in data[key]
                                   if r["score"] == 8 and not r["stale"]),
                        "warn": sum(1 for r in data[key] if r["score"] in (6, 7))}
+        payload = {"updated_at": data["updated_at"], "rows": rows}
+        if key == "ashare":
+            payload["sectors"] = data.get("sectors", [])
+            payload["sector_date"] = data.get("sector_date")
         with open(f"data_{key}.json", "w", encoding="utf-8") as f:
-            json.dump({"updated_at": data["updated_at"], "rows": rows},
-                      f, ensure_ascii=False, separators=(",", ":"))
+            json.dump(payload, f, ensure_ascii=False, separators=(",", ":"))
     with open("candidates_8of8.json", "w", encoding="utf-8") as f:
         json.dump({"updated_at": data["updated_at"], "note": data["note"],
                    "counts": counts, "errors": data["errors"]},

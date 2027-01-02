@@ -73,6 +73,11 @@ footer{color:var(--faint);font-size:11.5px;line-height:1.7;margin-top:18px;borde
 .chartNote{color:var(--muted);font-size:11px;line-height:1.6}
 .ohlc{font-size:13px;margin:5px 0 7px;line-height:1.7;color:#c9d5e3}
 .ohlc b{font-weight:700}.ohlc .up{color:#ff7a7d}.ohlc .dn{color:#3ddc97}
+.zoomBar{display:flex;align-items:center;gap:8px;margin-top:8px;min-width:0}
+.zoomInfo{flex:1;min-width:0;color:var(--muted);font-size:12.5px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.zoomBtn{flex:none;min-width:52px;height:44px;padding:0 14px;border:1px solid #2e3d52;background:#1a2434;color:var(--text);border-radius:10px;font-size:20px;font-weight:800;cursor:pointer;line-height:1}
+.zoomBtn:active{background:rgba(240,185,11,.22);border-color:#8a6408;color:var(--gold2)}
+.zoomBtn.latest{font-size:14px;min-width:64px}
 .legend{display:flex;flex-wrap:wrap;gap:9px;color:var(--faint);font-size:10.5px;margin-top:6px}
 .legend i{display:inline-block;width:14px;height:2px;vertical-align:middle;margin-right:4px;border-radius:2px}
 
@@ -250,7 +255,12 @@ function card(r,market,idx){
     +(r.chart?'<div class="chartWrap"><div class="tfTabs" data-tfbar="'+cid+'">'
       +[['1h','1小时'],['4h','4小时'],['1d','日线'],['1w','周线']].map(([tf,lab])=>'<button class="tfTab'+(tf===judgeTf?' active':'')+'" data-tf="'+tf+'" data-cid="'+cid+'">'+lab+(tf===judgeTf?'·判定':'')+'</button>').join('')
       +'</div><div class="tfNote" id="tfn'+cid+'">判定周期 '+(judgeTf==='4h'?'4小时':'日线')+'，其他周期只看图 · 双指捏合放大、拖动平移、双击恢复</div>'
-      +'<div id="ohlc'+cid+'">'+ohlcHtml(r)+'</div><canvas id="'+cid+'"></canvas><div class="legend" id="leg'+cid+'">'
+      +'<div id="ohlc'+cid+'">'+ohlcHtml(r)+'</div><canvas id="'+cid+'"></canvas>'
+      +'<div class="zoomBar"><span class="zoomInfo" id="zoom'+cid+'">显示 60/60 根</span>'
+      +'<button class="zoomBtn" data-zoom="in" data-cid="'+cid+'" aria-label="放大">＋</button>'
+      +'<button class="zoomBtn" data-zoom="out" data-cid="'+cid+'" aria-label="缩小">－</button>'
+      +'<button class="zoomBtn latest" data-zoom="latest" data-cid="'+cid+'">最新</button></div>'
+      +'<div class="legend" id="leg'+cid+'">'
       +'<span><i style="background:#f0b90b"></i>EMA13 '+fmt(r.chart[r.chart.length-1][4])+'</span><span><i style="background:#4da3ff"></i>EMA55 '+fmt(r.chart[r.chart.length-1][5])+'</span>'
       +'<span><i style="background:#b07fe8"></i>EMA144 '+fmt(r.chart[r.chart.length-1][6])+'</span><span><i style="background:#f08c3c"></i>EMA169 '+fmt(r.chart[r.chart.length-1][7])+'</span>'
       +'<span>青色带=隧道</span>'+(isSig?'<span style="color:var(--gold2)">金三角=信号K线</span>':'')+'</div></div>':'')
@@ -390,6 +400,9 @@ function redrawCard(cid){
       +'<span>青色带=隧道</span>'+(info.tf===info.judgeTf&&info.isSig?'<span style="color:var(--gold2)">金三角=信号K线</span>':'')
       +(info.tf!==info.judgeTf?'<span>只看图</span>':'');}
   document.querySelectorAll('[data-tfbar="'+cid+'"] .tfTab').forEach(b=>b.classList.toggle('active',b.dataset.tf===info.tf));
+  const zi=document.getElementById('zoom'+cid);
+  if(zi){const total=(data&&data.length)||60;const shown=Math.max(10,Math.min(total,info.view.count||total));
+    zi.textContent='显示 '+shown+'/'+total+' 根';}
 }
 function bindGestures(cv,cid){
   if(cv.dataset.gestures)return; cv.dataset.gestures='1';
@@ -469,6 +482,14 @@ function runCalc(){
 $('calcClose').addEventListener('click',closeCalc);
 $('sheetMask').addEventListener('click',closeCalc);
 document.addEventListener('click',e=>{
+  const zb=e.target.closest('[data-zoom]');if(zb){e.stopPropagation();const inf=CHARTS[zb.dataset.cid];
+    if(inf){const full=(inf.r.charts&&inf.r.charts[inf.tf])||inf.r.chart||[];const total=full.length||60;
+      if(zb.dataset.zoom==='in')inf.view.count=Math.max(10,Math.round(inf.view.count*0.8));
+      else if(zb.dataset.zoom==='out')inf.view.count=Math.min(total,Math.round(inf.view.count*1.25));
+      else inf.view={count:60,offset:0};
+      inf.view.count=Math.max(10,Math.min(total,inf.view.count));
+      inf.view.offset=Math.max(0,Math.min(Math.max(0,total-inf.view.count),inf.view.offset));
+      redrawCard(zb.dataset.cid)}return}
   const tb=e.target.closest('[data-tf]');if(tb){e.stopPropagation();const inf=CHARTS[tb.dataset.cid];
     if(inf){inf.tf=tb.dataset.tf;inf.view={count:60,offset:0};redrawCard(tb.dataset.cid)}return}
   const cb=e.target.closest('[data-calc]');if(cb){e.stopPropagation();openCalc(CALC[cb.dataset.calc]);return}

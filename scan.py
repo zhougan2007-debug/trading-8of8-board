@@ -251,30 +251,40 @@ def judge(rows, allow_short, slope_lookback):
     results = []
     for side in (["long", "short"] if allow_short else ["long"]):
         s = 1 if side == "long" else -1
+        # 八项与工作台一致(2027-01-02 ADA对账): 隧道外/快线排列/中线排列/
+        # 隧道排列/回踩/触发K线 为结构6, RSI/止损距离为过滤2。
+        # 隧道斜率/未连续破EMA55/不追价(1.5ATR)不在工作台八项内,
+        # 保留为正式8/8的额外门槛(extra_ok), 只影响正式信号不影响预警列出。
         if s == 1:
             cond = [
-                e13 > e55 > e144 > e169,
-                slope > 0,
                 c > top,
+                e13 > e55,
+                e55 > top,
+                e144 > e169,
                 min(r[2] for r in rows[i-2:i+1]) <= max(e13, e55) * 1.002,
-                sum(1 for j in range(i-2, i+1) if rows[j][3] < e[55][j]) < 2,
-                c > o and c > e13 and c > ph and c <= e13 + 1.5 * atr,
+                c > o and c > e13 and c > ph,
                 45 <= rsi <= 68,
             ]
+            extra = [("隧道方向", slope > 0),
+                     ("未破EMA55", sum(1 for j in range(i-2, i+1) if rows[j][3] < e[55][j]) < 2),
+                     ("不追价", c <= e13 + 1.5 * atr)]
             swing = min(r[2] for r in rows[i-7:i+1])  # 与工作台一致: 近8根回踩低点
             stop = swing - 0.2 * atr
             if abs(c - top) / c <= 0.01:
                 stop = min(stop, e169 - 0.3 * atr)
         else:
             cond = [
-                e13 < e55 < e144 < e169,
-                slope < 0,
                 c < bot,
+                e13 < e55,
+                e55 < bot,
+                e144 < e169,
                 max(r[1] for r in rows[i-2:i+1]) >= min(e13, e55) * 0.998,
-                sum(1 for j in range(i-2, i+1) if rows[j][3] > e[55][j]) < 2,
-                c < o and c < e13 and c < pl and c >= e13 - 1.5 * atr,
+                c < o and c < e13 and c < pl,
                 32 <= rsi <= 55,
             ]
+            extra = [("隧道方向", slope < 0),
+                     ("未破EMA55", sum(1 for j in range(i-2, i+1) if rows[j][3] > e[55][j]) < 2),
+                     ("不追价", c >= e13 - 1.5 * atr)]
             swing = max(r[1] for r in rows[i-7:i+1])  # 与工作台一致: 近8根回踩高点
             stop = swing + 0.2 * atr
             if abs(c - bot) / c <= 0.01:
@@ -282,12 +292,18 @@ def judge(rows, allow_short, slope_lookback):
         dist = abs(c - stop)
         cond.append(0.006 <= dist / c <= 0.03)
         # 与工作台一致分组: 结构6项(cond0-5) + 过滤2项(RSI/止损距离)
-        names = ["排列", "隧道方向", "隧道外", "回踩", "未破EMA55", "触发K线", "RSI", "止损距离"]
+        names = ["隧道外", "快线排列", "中线排列", "隧道排列", "回踩", "触发K线", "RSI", "止损距离"]
+        extra_missing = [n for n, ok in extra if not ok]
+        # 八项全齐但额外门槛(斜率/未破EMA55/不追价)未过: 不算正式8/8, 降为7/8预警并标明
+        score = sum(cond)
+        if score == 8 and extra_missing:
+            score = 7
         trigger_price = max(e13, ph) if s == 1 else min(e13, pl)
         def g(x, n=6): return float(f"{x:.{n}g}")
-        item = {"side": side, "score": sum(cond), "close": g(c),
+        item = {"side": side, "score": score, "close": g(c),
                         "struct": sum(cond[:6]), "filt": sum(cond[6:]),
-                        "missing": [names[j] for j, ok in enumerate(cond) if not ok],
+                        "missing": [names[j] for j, ok in enumerate(cond) if not ok]
+                                   + (extra_missing if sum(cond) == 8 else []),
                         "only_trigger": (not cond[5]) and all(cond[j] for j in range(8) if j != 5),
                         "trigger_price": g(trigger_price),
                         "trigger_gap_pct": round(abs(trigger_price - c) / c * 100, 2),

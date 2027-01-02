@@ -297,14 +297,14 @@ def judge(rows, allow_short, slope_lookback):
                         "tp1": g(c + s * 2 * dist), "tp2": g(c + s * 3.5 * dist)}
         if item["score"] >= 6:
             # 预警口径与工作台一致: 6-7/8都列(止损超限靠过滤项标出, 不剔除)
-            # 只给6/8及以上带最近60根K线并压精度, 控制JSON体积(看板加载慢)
+            # 只给6/8及以上带最近120根K线(与工作台一致)并压精度, 控制JSON体积(看板加载慢)
             # 行=[开,高,低,收,EMA13,55,144,169,量,DIF,DEA,MACD柱,RSI]
             item["chart"] = [[g(rows[j][0]), g(rows[j][1]), g(rows[j][2]), g(rows[j][3]),
                               g(e[13][j]), g(e[55][j]), g(e[144][j]), g(e[169][j]),
                               g(rows[j][4], 3) if len(rows[j]) > 4 else 0,
                               g(macd[0][j], 4), g(macd[1][j], 4), g(macd[2][j], 4),
                               round(rsi_series[j], 1)]
-                             for j in range(max(0, i - 59), i + 1)]
+                             for j in range(max(0, i - 119), i + 1)]
         results.append(item)
     return max(results, key=lambda r: (r["score"], r["struct"], r["filt"]))
 
@@ -659,7 +659,7 @@ def chart_rows(candles, live_flags=None):
              g(candles[j][4], 3) if len(candles[j]) > 4 else 0,
              g(macd[0][j], 4), g(macd[1][j], 4), g(macd[2][j], 4),
              round(rsi_series[j], 1), 1 if flags[j] else 0]
-            for j in range(max(0, i - 59), i + 1)]
+            for j in range(max(0, i - 119), i + 1)]
 
 def agg_n_dated(dated, n):
     """dated=[(label,candle,live)]; 从尾部每n根聚合, label取段首, live取段尾。"""
@@ -794,7 +794,7 @@ def fetch_charts(market, r):
                 r["live_time"] = last[0]
                 r["intraday"] = True
         elif market == "ashare":
-            hourly = sina_ashare_tf(r["code"], 60, 320)
+            hourly = sina_ashare_tf(r["code"], 60, 640)
             # 盘中但新浪60分还没出当前根时, 用实时价补一根当前小时K
             if r.get("intraday") and hourly and not hourly[-1][2]:
                 now = datetime.now(BJ)
@@ -855,7 +855,7 @@ def fetch_charts(market, r):
                                     (a[0], a[1], a[2], a[3], a[8]), True))
             put("1w", agg_week_dated(dated_daily))
         else:
-            hourly = yahoo_tf(r["code"], "60m", "3mo", market)
+            hourly = yahoo_tf(r["code"], "60m", "6mo", market)
             put("1h", hourly); put("4h", agg_n_dated(hourly, 4))
             daily_last = put("1d", yahoo_tf(r["code"], "1d", "2y", market))
             put("1w", yahoo_tf(r["code"], "1wk", "5y", market))

@@ -69,7 +69,7 @@ h2 small{color:var(--faint);font-size:11px;font-weight:500;white-space:nowrap}
 footer{color:var(--faint);font-size:11.5px;line-height:1.7;margin-top:18px;border-top:1px solid var(--line);padding-top:11px}
 .chartWrap{display:none;margin-top:9px;border-top:1px solid var(--line);padding-top:9px;cursor:default}
 .card.open .chartWrap{display:block}
-.tfTabs{display:flex;gap:6px;margin:8px 0 6px;flex-wrap:wrap}.tfTab{flex:1;min-width:0;border:1px solid #2e3d52;background:#111927;color:var(--muted);border-radius:8px;padding:6px 2px;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap}.tfTab.active{background:rgba(240,185,11,.16);color:var(--gold2);border-color:#8a6408}.tfNote{color:var(--faint);font-size:11px;margin:2px 0 6px}.chartWrap canvas{touch-action:none;display:block;width:100%;height:320px;background:#0b0f16;border:1px solid #1c2635;border-radius:9px}
+.tfTabs{display:flex;gap:6px;margin:8px 0 6px;flex-wrap:wrap}.tfTab{flex:1;min-width:0;border:1px solid #2e3d52;background:#111927;color:var(--muted);border-radius:8px;padding:6px 2px;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap}.tfTab.active{background:rgba(240,185,11,.16);color:var(--gold2);border-color:#8a6408}.tfNote{color:var(--faint);font-size:11px;margin:2px 0 6px}.chartWrap canvas{touch-action:none;display:block;width:100%;height:430px;background:#0b0f16;border:1px solid #1c2635;border-radius:9px}
 .chartNote{color:var(--muted);font-size:11px;line-height:1.6}
 .ohlc{font-size:13px;margin:5px 0 7px;line-height:1.7;color:#c9d5e3}
 .ohlc b{font-weight:700}.ohlc .up{color:#ff7a7d}.ohlc .dn{color:#3ddc97}
@@ -241,7 +241,7 @@ function card(r,market,idx){
   const trig=r.only_trigger?'<b style="color:var(--gold2)">只差触发</b> 触发价 '+fmt(r.trigger_price)+' · 还差 '+r.trigger_gap_pct+'% · ':'';
   const stopBad=(r.stop_pct<0.6||r.stop_pct>3)?' <b style="color:#ff9d9f">止损超限·不可做</b>':'';
   const cid='ch'+(chartSeq++); const judgeTf=r.judge_tf||(market==='crypto'?'4h':'1d');
-  if(r.chart)CHARTS[cid]={r:r,isSig:isSig,market:market,judgeTf:judgeTf,tf:judgeTf,view:{count:60,offset:0}};
+  if(r.chart)CHARTS[cid]={r:r,isSig:isSig,market:market,judgeTf:judgeTf,tf:judgeTf,view:{count:120,offset:0}};
   CALC[cid]={r:r,market:market,cid:cid,isSig:isSig};
   const tags=(r.leader?'<span class="leaderTag">龙头'+(r.industry?'·'+r.industry:'')+'</span>':'')+(r.sector?(r.hot?'<span class="hotTag">🔥热点·'+r.sector+'第'+r.sector_rank+'</span>':'<span class="secTag">'+r.sector+'</span>'):'');
   return '<div class="card '+r.side+(isSig?' sig':'')+'" style="--i:'+Math.min(idx||0,14)+'" data-chart="'+cid+'">'
@@ -256,7 +256,7 @@ function card(r,market,idx){
       +[['1h','1小时'],['4h','4小时'],['1d','日线'],['1w','周线']].map(([tf,lab])=>'<button class="tfTab'+(tf===judgeTf?' active':'')+'" data-tf="'+tf+'" data-cid="'+cid+'">'+lab+(tf===judgeTf?'·判定':'')+'</button>').join('')
       +'</div><div class="tfNote" id="tfn'+cid+'">判定周期 '+(judgeTf==='4h'?'4小时':'日线')+'，其他周期只看图 · 双指捏合放大、拖动平移、双击恢复</div>'
       +'<div id="ohlc'+cid+'">'+ohlcHtml(r)+'</div><canvas id="'+cid+'"></canvas>'
-      +'<div class="zoomBar"><span class="zoomInfo" id="zoom'+cid+'">显示 60/60 根</span>'
+      +'<div class="zoomBar"><span class="zoomInfo" id="zoom'+cid+'">显示 120/120 根</span>'
       +'<button class="zoomBtn" data-zoom="in" data-cid="'+cid+'" aria-label="放大">＋</button>'
       +'<button class="zoomBtn" data-zoom="out" data-cid="'+cid+'" aria-label="缩小">－</button>'
       +'<button class="zoomBtn latest" data-zoom="latest" data-cid="'+cid+'">最新</button></div>'
@@ -279,7 +279,7 @@ function drawChart(cv,r,isSig,plan,compact,tf,view){
   const judgeTf=r.judge_tf||'1d'; tf=tf||judgeTf;
   const full=(r.charts&&r.charts[tf])||(tf===judgeTf?r.chart:null);
   if(!cv.clientWidth)return;
-  if(!full||!full.length){const W0=cv.clientWidth,H0=compact?300:320,dpr0=window.devicePixelRatio||1;
+  if(!full||!full.length){const W0=cv.clientWidth,H0=compact?300:430,dpr0=window.devicePixelRatio||1;
     cv.width=W0*dpr0;cv.height=H0*dpr0;const x0=cv.getContext('2d');x0.scale(dpr0,dpr0);
     x0.fillStyle='#0b0f16';x0.fillRect(0,0,W0,H0);x0.fillStyle='#93a3b6';
     x0.font='14px -apple-system,sans-serif';x0.fillText('该周期暂无数据',16,32);return}
@@ -288,7 +288,7 @@ function drawChart(cv,r,isSig,plan,compact,tf,view){
   if(view&&!compact){const count=Math.max(10,Math.min(full.length,view.count||full.length));
     const offset=Math.max(0,Math.min(full.length-count,view.offset||0));
     viewStart=full.length-offset-count; d=full.slice(viewStart,viewStart+count);}
-  const W=cv.clientWidth,H=compact?300:320,dpr=window.devicePixelRatio||1;
+  const W=cv.clientWidth,H=compact?300:430,dpr=window.devicePixelRatio||1;
   cv.width=W*dpr;cv.height=H*dpr;
   const x=cv.getContext('2d');x.scale(dpr,dpr);
   const padR=54,pw=W-padR,step=pw/d.length,bw=Math.max(1.5,step*0.62);
@@ -296,7 +296,7 @@ function drawChart(cv,r,isSig,plan,compact,tf,view){
   x.fillStyle='#0b0f16';x.fillRect(0,0,W,H);
   const colOf=a=>a[3]>=a[0]?'#e5484d':'#22a06b';
   // ---- 主图 ----
-  const mT=10,mH=compact?H-20:150;
+  const mT=10,mH=compact?H-20:205;
   const sgn=r.side==='long'?1:-1;
   const pEntry=plan?plan.entry:r.close, pStop=plan?plan.stop:r.stop;
   const dist=Math.abs(pEntry-pStop), r1=pEntry+sgn*dist;
@@ -353,7 +353,7 @@ function drawChart(cv,r,isSig,plan,compact,tf,view){
     x.beginPath();x.moveTo(0,y+h);x.lineTo(pw,y+h);x.stroke()}
   const hasSub=d[0].length>12;
   // ---- VOL ----
-  let y0=mT+mH+16; panelLabel(y0,'VOL'); y0+=4; const vH=30; panelGrid(y0,vH);
+  let y0=mT+mH+16; panelLabel(y0,'VOL'); y0+=4; const vH=40; panelGrid(y0,vH);
   const vmax=Math.max(...d.map(a=>a[8]||0))||1;
   d.forEach((a,i)=>{const h=(a[8]||0)/vmax*vH;x.fillStyle=colOf(a);
     x.globalAlpha=0.85;
@@ -377,7 +377,7 @@ function drawChart(cv,r,isSig,plan,compact,tf,view){
   }
   // ---- RSI ----
   y0+=macH+16;
-  panelLabel(y0,hasSub?'RSI '+last[12]:'RSI'); y0+=4; const rH=32; panelGrid(y0,rH);
+  panelLabel(y0,hasSub?'RSI '+last[12]:'RSI'); y0+=4; const rH=44; panelGrid(y0,rH);
   const RY=v=>y0+(100-v)/100*rH;
   x.font='10px -apple-system,sans-serif';
   [70,50,30].forEach(v=>{x.strokeStyle='rgba(147,163,182,.25)';x.setLineDash([4,4]);
@@ -409,7 +409,7 @@ function bindGestures(cv,cid){
   const pts=new Map(); let lastDist=0,lastX=0,moved=false;
   const info=()=>CHARTS[cid];
   const clampView=()=>{const i=info();const full=(i.r.charts&&i.r.charts[i.tf])||i.r.chart||[];
-    i.view.count=Math.max(10,Math.min(full.length||60,i.view.count));
+    i.view.count=Math.max(10,Math.min(full.length||120,i.view.count));
     i.view.offset=Math.max(0,Math.min(Math.max(0,full.length-i.view.count),i.view.offset));};
   cv.addEventListener('pointerdown',e=>{pts.set(e.pointerId,{x:e.clientX,y:e.clientY});
     lastX=e.clientX;moved=false;
@@ -428,7 +428,7 @@ function bindGestures(cv,cid){
   cv.addEventListener('wheel',e=>{e.preventDefault();const i=info();if(!i)return;
     i.view.count=Math.round(i.view.count*(e.deltaY>0?1.15:0.87));clampView();redrawCard(cid)},{passive:false});
   cv.addEventListener('dblclick',e=>{e.stopPropagation();const i=info();if(!i)return;
-    i.view={count:60,offset:0};redrawCard(cid)});
+    i.view={count:120,offset:0};redrawCard(cid)});
   cv.addEventListener('click',e=>e.stopPropagation());
 }
 
@@ -483,15 +483,15 @@ $('calcClose').addEventListener('click',closeCalc);
 $('sheetMask').addEventListener('click',closeCalc);
 document.addEventListener('click',e=>{
   const zb=e.target.closest('[data-zoom]');if(zb){e.stopPropagation();const inf=CHARTS[zb.dataset.cid];
-    if(inf){const full=(inf.r.charts&&inf.r.charts[inf.tf])||inf.r.chart||[];const total=full.length||60;
+    if(inf){const full=(inf.r.charts&&inf.r.charts[inf.tf])||inf.r.chart||[];const total=full.length||120;
       if(zb.dataset.zoom==='in')inf.view.count=Math.max(10,Math.round(inf.view.count*0.8));
       else if(zb.dataset.zoom==='out')inf.view.count=Math.min(total,Math.round(inf.view.count*1.25));
-      else inf.view={count:60,offset:0};
+      else inf.view={count:120,offset:0};
       inf.view.count=Math.max(10,Math.min(total,inf.view.count));
       inf.view.offset=Math.max(0,Math.min(Math.max(0,total-inf.view.count),inf.view.offset));
       redrawCard(zb.dataset.cid)}return}
   const tb=e.target.closest('[data-tf]');if(tb){e.stopPropagation();const inf=CHARTS[tb.dataset.cid];
-    if(inf){inf.tf=tb.dataset.tf;inf.view={count:60,offset:0};redrawCard(tb.dataset.cid)}return}
+    if(inf){inf.tf=tb.dataset.tf;inf.view={count:120,offset:0};redrawCard(tb.dataset.cid)}return}
   const cb=e.target.closest('[data-calc]');if(cb){e.stopPropagation();openCalc(CALC[cb.dataset.calc]);return}
   const cardEl=e.target.closest('.card[data-chart]');if(!cardEl)return;
   const cid=cardEl.dataset.chart,info=CHARTS[cid];if(!info)return;

@@ -627,6 +627,7 @@ def scan():
                lambda d: d < str(expected_us()), "Yahoo")
     scan_daily("futures", FUTURES, lambda c: fetch_yahoo(c, "futures"),
                lambda d: d < str(expected_futures()), "Yahoo")
+    enrich_charts(out)
     for key in ("crypto", "ashare", "cnfutures", "us", "futures"):
         # 与工作台一致排序: 正式信号在前, 只差触发优先, 再按分数/离触发价近
         # A股额外: 同档内热点板块优先(只排顺序, 不改判定)
@@ -641,6 +642,119 @@ def scan():
                                          0 if r.get("only_trigger") else 1,
                                          -r["score"], r.get("trigger_gap_pct", 99)))
     return out
+
+
+# ---- 多周期K线(只看图不判定; 判定仍加密4h/其余日线) ----
+def chart_rows(candles):
+    if not candles or len(candles) < 30:
+        return None
+    e, rsi, atr, rsi_series, macd = indicators(candles)
+    def g(x, n=6): return float(f"{x:.{n}g}")
+    i = len(candles) - 1
+    return [[g(candles[j][0]), g(candles[j][1]), g(candles[j][2]), g(candles[j][3]),
+             g(e[13][j]), g(e[55][j]), g(e[144][j]), g(e[169][j]),
+             g(candles[j][4], 3) if len(candles[j]) > 4 else 0,
+             g(macd[0][j], 4), g(macd[1][j], 4), g(macd[2][j], 4),
+             round(rsi_series[j], 1)] for j in range(max(0, i - 59), i + 1)]
+
+def agg_n(candles, n):
+    out, buf = [], []
+    for c in reversed(candles):
+        buf.append(c)
+        if len(buf) == n:
+            seg = list(reversed(buf)); buf = []
+            out.append((seg[0][0], max(x[1] for x in seg), min(x[2] for x in seg),
+                        seg[-1][3], sum(x[4] for x in seg if len(x) > 4)))
+    return list(reversed(out))
+
+def agg_week(dated):
+    groups = {}
+    for day, c in dated:
+        d = datetime.strptime(day[:10], "%Y-%m-%d").date()
+        key = d - timedelta(days=d.weekday())
+        groups.setdefault(key, []).append(c)
+    return [(seg[0][0], max(x[1] for x in seg), min(x[2] for x in seg),
+             seg[-1][3], sum(x[4] for x in seg if len(x) > 4))
+            for _, seg in sorted(groups.items())]
+
+def okx_candles(sym, bar):
+    d = get_json(f"https://www.okx.com/api/v5/market/candles"
+                 f"?instId={sym}-USDT-SWAP&bar={bar}&limit=300", UA, timeout=15)
+    rows = [r for r in (d.get("data") or []) if r[8] == "1"]
+    rows.sort(key=lambda r: int(r[0]))
+    return [(float(r[1]), float(r[2]), float(r[3]), float(r[4]), float(r[5])) for r in rows]
+
+def sina_ashare_tf(code, scale, datalen):
+    rows = get_json("https://money.finance.sina.com.cn/quotes_service/api/json_v2.php/"
+                    f"CN_MarketData.getKLineData?symbol={code}&scale={scale}&ma=no&datalen={datalen}",
+                    {"User-Agent": "Mozilla/5.0", "Referer": "https://finance.sina.com.cn"}, timeout=12)
+    return [(str(r["day"]), (float(r["open"]), float(r["high"]), float(r["low"]),
+            float(r["close"]), float(r.get("volume") or 0))) for r in rows]
+
+def yahoo_tf(sym, interval, rng):
+    q = urllib.parse.quote(sym, safe="")
+    d = get_json(f"https://query1.finance.yahoo.com/v8/finance/chart/{q}?range={rng}&interval={interval}", UA, timeout=15)
+    res = d["chart"]["result"][0]
+    ts, qd = res["timestamp"], res["indicators"]["quote"][0]
+    out = []
+    for i, t in enumerate(ts):
+        vals = [qd[k][i] for k in ("open", "high", "low", "close")]
+        if any(v is None for v in vals):
+            continue
+        vals.append((qd.get("volume") or [0] * len(ts))[i] or 0)
+        out.append(tuple(float(v) for v in vals))
+    return out
+
+def fetch_charts(market, r):
+    judge_tf = "4h" if market == "crypto" else "1d"
+    charts = {judge_tf: r.get("chart")}
+    def put(tf, candles):
+        try:
+            rows = chart_rows(candles)
+            if rows:
+                charts[tf] = rows
+        except Exception:
+            pass
+    try:
+        if market == "crypto":
+            for tf, bar in (("1h", "1H"), ("1d", "1D"), ("1w", "1W")):
+                try: put(tf, okx_candles(r["symbol"], bar))
+                except Exception: pass
+        elif market == "ashare":
+            hourly = sina_ashare_tf(r["code"], 60, 320)
+            put("1h", [c for _, c in hourly])
+            by_day = {}
+            for day, c in hourly:
+                by_day.setdefault(day[:10], []).append(c)
+            put("4h", [(seg[0][0], max(x[1] for x in seg), min(x[2] for x in seg),
+                        seg[-1][3], sum(x[4] for x in seg)) for _, seg in sorted(by_day.items())])
+            put("1w", agg_week(sina_ashare_tf(r["code"], 240, 400)))
+        elif market == "cnfutures":
+            rows = get_json("https://stock2.finance.sina.com.cn/futures/api/json_v2.php/"
+                            f"InnerFuturesNewService.getFewMinLine?symbol={r['code']}&type=60",
+                            {"User-Agent": "Mozilla/5.0", "Referer": "https://finance.sina.com.cn"}, timeout=15)
+            hourly = [(float(x["o"]), float(x["h"]), float(x["l"]), float(x["c"]),
+                       float(x.get("v") or 0)) for x in rows]
+            put("1h", hourly); put("4h", agg_n(hourly, 4))
+            daily = get_json("https://stock2.finance.sina.com.cn/futures/api/json_v2.php/"
+                             f"InnerFuturesNewService.getDailyKLine?symbol={r['code']}",
+                             {"User-Agent": "Mozilla/5.0", "Referer": "https://finance.sina.com.cn"}, timeout=15)
+            put("1w", agg_week([(str(x["d"])[:10], (float(x["o"]), float(x["h"]),
+                                float(x["l"]), float(x["c"]), float(x.get("v") or 0))) for x in daily]))
+        else:
+            hourly = yahoo_tf(r["code"], "60m", "3mo")
+            put("1h", hourly); put("4h", agg_n(hourly, 4))
+            put("1w", yahoo_tf(r["code"], "1wk", "5y"))
+    except Exception:
+        pass
+    r["judge_tf"] = judge_tf
+    r["charts"] = {k: v for k, v in charts.items() if v}
+
+def enrich_charts(out):
+    jobs = [(k, r) for k in ("crypto", "ashare", "cnfutures", "us", "futures")
+            for r in out[k] if r["score"] >= 6]
+    with ThreadPoolExecutor(max_workers=10) as ex:
+        list(ex.map(lambda j: fetch_charts(j[0], j[1]), jobs))
 
 ALERT_STATE = "alert_state.json"
 MARKET_CN = {"crypto": "加密", "ashare": "A股"}

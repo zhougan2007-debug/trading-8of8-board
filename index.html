@@ -69,7 +69,7 @@ h2 small{color:var(--faint);font-size:11px;font-weight:500;white-space:nowrap}
 footer{color:var(--faint);font-size:11.5px;line-height:1.7;margin-top:18px;border-top:1px solid var(--line);padding-top:11px}
 .chartWrap{display:none;margin-top:9px;border-top:1px solid var(--line);padding-top:9px;cursor:default}
 .card.open .chartWrap{display:block}
-.tfTabs{display:flex;gap:6px;margin:4px 0 4px;flex-wrap:wrap}.tfTab{flex:1;min-width:0;border:1px solid #2e3d52;background:#111927;color:var(--muted);border-radius:8px;padding:6px 2px;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap}.tfTab.active{background:rgba(240,185,11,.16);color:var(--gold2);border-color:#8a6408}.tfNote{color:var(--faint);font-size:11px;margin:2px 0 0}.chartWrap canvas{touch-action:none;display:block;width:100%;height:340px;background:#0b0f16;border:1px solid #1c2635;border-radius:9px}
+.tfTabs{display:flex;gap:6px;margin:4px 0 4px;flex-wrap:wrap}.tfTab{flex:1;min-width:0;border:1px solid #2e3d52;background:#111927;color:var(--muted);border-radius:8px;padding:6px 2px;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap}.tfTab.active{background:rgba(240,185,11,.16);color:var(--gold2);border-color:#8a6408}.tfNote{color:var(--faint);font-size:11px;margin:2px 0 0}.chartWrap canvas{touch-action:none;display:block;width:100%;height:500px;background:#0b0f16;border:1px solid #1c2635;border-radius:9px}
 .chartNote{color:var(--muted);font-size:11px;line-height:1.6}
 .ohlc{font-size:13px;margin:5px 0 7px;line-height:1.7;color:#c9d5e3}
 .ohlc b{font-weight:700}.ohlc .up{color:#ff7a7d}.ohlc .dn{color:#3ddc97}
@@ -281,7 +281,7 @@ function drawChart(cv,r,isSig,plan,compact,tf,view){
   const judgeTf=r.judge_tf||'1d'; tf=tf||judgeTf;
   const full=(r.charts&&r.charts[tf])||(tf===judgeTf?r.chart:null);
   if(!cv.clientWidth)return;
-  if(!full||!full.length){const W0=cv.clientWidth,H0=compact?300:340,dpr0=window.devicePixelRatio||1;
+  if(!full||!full.length){const W0=cv.clientWidth,H0=compact?300:500,dpr0=window.devicePixelRatio||1;
     cv.width=W0*dpr0;cv.height=H0*dpr0;const x0=cv.getContext('2d');x0.scale(dpr0,dpr0);
     x0.fillStyle='#0b0f16';x0.fillRect(0,0,W0,H0);x0.fillStyle='#93a3b6';
     x0.font='14px -apple-system,sans-serif';x0.fillText('该周期暂无数据',16,32);return}
@@ -290,7 +290,7 @@ function drawChart(cv,r,isSig,plan,compact,tf,view){
   if(view&&!compact){const count=Math.max(10,Math.min(full.length,view.count||full.length));
     const offset=Math.max(0,Math.min(full.length-count,view.offset||0));
     viewStart=full.length-offset-count; d=full.slice(viewStart,viewStart+count);}
-  const W=cv.clientWidth,H=compact?300:340,dpr=window.devicePixelRatio||1;
+  const W=cv.clientWidth,H=compact?300:500,dpr=window.devicePixelRatio||1;
   cv.width=W*dpr;cv.height=H*dpr;
   const x=cv.getContext('2d');x.scale(dpr,dpr);
   const padR=54,pw=W-padR,step=pw/d.length,bw=Math.max(1.5,step*0.62);
@@ -298,7 +298,7 @@ function drawChart(cv,r,isSig,plan,compact,tf,view){
   x.fillStyle='#0b0f16';x.fillRect(0,0,W,H);
   const colOf=a=>a[3]>=a[0]?'#e5484d':'#22a06b';
   // ---- 主图 ----
-  const mT=10,mH=compact?H-20:165;
+  const mT=10,mH=compact?H-20:260;
   const sgn=r.side==='long'?1:-1;
   const pEntry=plan?plan.entry:r.close, pStop=plan?plan.stop:r.stop;
   const dist=Math.abs(pEntry-pStop), r1=pEntry+sgn*dist;
@@ -327,15 +327,18 @@ function drawChart(cv,r,isSig,plan,compact,tf,view){
     x.beginPath();x.strokeStyle=col;x.lineWidth=1.3;
     d.forEach((a,i)=>{i?x.lineTo(X(i),Y(a[idx])):x.moveTo(X(i),Y(a[idx]))});x.stroke();});
   const pre=plan?'自填':'';
-  const levels=(isJudge||plan)?[[pStop,'#f08c3c',pre+'止损 '+fmt(pStop)],[pEntry,'#e8eef6',(plan?'自填入场 ':'开仓 ')+fmt(pEntry)],
-    [r1,'#f0b90b','1R '+fmt(r1)],[pTp1,'#4da3ff','2R止盈1 '+fmt(pTp1)],[pTp2,'#b07fe8','3.5R止盈2 '+fmt(pTp2)]]:[];
-  x.font='bold 10px -apple-system,sans-serif';
+  const ema55last=d[d.length-1][5];
+  const levels=(isJudge||plan)?[[pStop,'#e5484d',pre+'止损 '+fmt(pStop)],[pEntry,'#c98a12',(plan?'自填入场 ':'开仓/保本价·'+(r.side==='long'?'多':'空')+' ')+fmt(pEntry)],
+    [r1,'#f0b90b','1R '+fmt(r1)],[pTp1,'#1f9d63','止盈1·2R '+fmt(pTp1)],[pTp2,'#1f9d63','止盈2·3.5R '+fmt(pTp2)],
+    [ema55last,'#2f6fd6','离场参考·EMA55 '+fmt(ema55last)]]:[];
+  x.font='bold 11px -apple-system,sans-serif';
   levels.forEach(([v,col,lab])=>{const y=Y(v);
     x.beginPath();x.setLineDash([5,4]);x.strokeStyle=col;x.lineWidth=1;
     x.moveTo(0,y);x.lineTo(pw,y);x.stroke();x.setLineDash([]);
-    const w=x.measureText(lab).width+8;
-    x.fillStyle='rgba(5,8,12,.82)';x.fillRect(2,Math.max(1,y-8),w,15);
-    x.fillStyle=col;x.fillText(lab,6,Math.max(11,y+3));});
+    const w=x.measureText(lab).width+14,ly=Math.max(1,Math.min(mT+mH-18,y-9));
+    x.fillStyle=col;
+    if(x.roundRect){x.beginPath();x.roundRect(2,ly,w,18,4);x.fill()}else x.fillRect(2,ly,w,18);
+    x.fillStyle='#fff';x.fillText(lab,9,ly+13);});
   const sigIdx=full.length-((full[full.length-1]&&full[full.length-1][13]===1)?2:1);
   if(isSig&&isJudge&&sigIdx>=viewStart&&sigIdx<viewStart+d.length){const si=sigIdx-viewStart,a=d[si],px=X(si);x.fillStyle='#f0b90b';x.beginPath();
     let ty;
@@ -355,7 +358,7 @@ function drawChart(cv,r,isSig,plan,compact,tf,view){
     x.beginPath();x.moveTo(0,y+h);x.lineTo(pw,y+h);x.stroke()}
   const hasSub=d[0].length>12;
   // ---- VOL ----
-  let y0=mT+mH+12; panelLabel(y0,'VOL'); y0+=4; const vH=30; panelGrid(y0,vH);
+  let y0=mT+mH+12; panelLabel(y0,'VOL'); y0+=4; const vH=50; panelGrid(y0,vH);
   const vmax=Math.max(...d.map(a=>a[8]||0))||1;
   d.forEach((a,i)=>{const h=(a[8]||0)/vmax*vH;x.fillStyle=colOf(a);
     x.globalAlpha=0.85;
@@ -363,7 +366,7 @@ function drawChart(cv,r,isSig,plan,compact,tf,view){
   // ---- MACD ----
   y0+=vH+12;
   const last=d[d.length-1];
-  panelLabel(y0,hasSub?'MACD DIF '+fmt(last[9])+' DEA '+fmt(last[10]):'MACD'); y0+=4; const macH=34; panelGrid(y0,macH);
+  panelLabel(y0,hasSub?'MACD DIF '+fmt(last[9])+' DEA '+fmt(last[10]):'MACD'); y0+=4; const macH=60; panelGrid(y0,macH);
   if(hasSub){
     let mlo=Infinity,mhi=-Infinity;
     d.forEach(a=>{[9,10,11].forEach(j=>{mlo=Math.min(mlo,a[j]);mhi=Math.max(mhi,a[j])})});
@@ -379,7 +382,7 @@ function drawChart(cv,r,isSig,plan,compact,tf,view){
   }
   // ---- RSI ----
   y0+=macH+12;
-  panelLabel(y0,hasSub?'RSI '+last[12]:'RSI'); y0+=4; const rH=34; panelGrid(y0,rH);
+  panelLabel(y0,hasSub?'RSI '+last[12]:'RSI'); y0+=4; const rH=60; panelGrid(y0,rH);
   const RY=v=>y0+(100-v)/100*rH;
   x.font='10px -apple-system,sans-serif';
   [70,50,30].forEach(v=>{x.strokeStyle='rgba(147,163,182,.25)';x.setLineDash([4,4]);

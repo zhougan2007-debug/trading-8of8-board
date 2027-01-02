@@ -3,7 +3,7 @@
 口径与交易工作台一致: 回踩近3根、止损距离0.6%-3%、A股只做多、加密/美股/外盘期货/国内期货多空。
 生成 candidates_8of8.json; 新正式8/8(仅加密+A股)可用 Gmail SMTP 发邮件提醒。
 不下单、不含持仓/账户信息。邮件凭据只读环境变量, 无密钥时跳过不报错。"""
-import json, os, smtplib, time, urllib.request, urllib.parse
+import json, os, smtplib, threading, time, urllib.request, urllib.parse
 from email.message import EmailMessage
 from zoneinfo import ZoneInfo
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -341,13 +341,63 @@ def fetch_crypto(sym):
         last_close = datetime.fromtimestamp(int(rows[-1]["t"]), BJ) + timedelta(hours=4)
         return candles, last_close, "Gate.io备用"
 
+_THS_LOCK = threading.Lock()
+_THS_LAST = [0.0]
+def fetch_ashare_ths(code):
+    """同花顺官方日K(不复权 adjust=none 锁死, 与工作台口径一致)。
+    Key只读环境变量 HITHINK_FINANCE_API_KEY, 不写代码/日志/页面。无Key抛错走新浪备用。
+    ETF(510/512/588/159开头)官方A股接口不认, 直接抛错走新浪。"""
+    key = os.environ.get("HITHINK_FINANCE_API_KEY")
+    if not key:
+        raise ValueError("无同花顺Key")
+    num = code[2:]
+    if num[:3] in ("510", "512", "588", "159"):
+        raise ValueError("ETF走新浪")
+    thscode = num + (".SH" if code.startswith("sh") else ".SZ")
+    end = int(time.time() * 1000)
+    start = end - 700 * 86400 * 1000
+    url = ("https://fuyao.aicubes.cn/api/a-share/prices/historical?"
+           + urllib.parse.urlencode({"thscode": thscode, "start": start, "end": end,
+                                     "interval": "1d", "adjust": "none"}))
+    with _THS_LOCK:  # 官方接口对QPS敏感: 请求间隔至少0.25秒
+        wait = 0.25 - (time.time() - _THS_LAST[0])
+        if wait > 0:
+            time.sleep(wait)
+        _THS_LAST[0] = time.time()
+    req = urllib.request.Request(url, headers={"X-api-key": key,
+                                               "User-Agent": "Mozilla/5.0"})
+    with urllib.request.urlopen(req, timeout=15) as resp:
+        d = json.loads(resp.read().decode("utf-8", "ignore"))
+    if d.get("code") != 0:
+        raise ValueError(f"同花顺业务码{d.get('code')}")
+    items = (d.get("data") or {}).get("item") or []
+    now = datetime.now(BJ)
+    rows = []
+    for r in items:
+        day = datetime.fromtimestamp(r["date_ms"] / 1000, BJ).strftime("%Y-%m-%d")
+        # 盘中当日未收盘K不判定(口径不变): 工作日15:05前剔除当日根, 收盘拼K逻辑照旧
+        if day == now.strftime("%Y-%m-%d") and now.weekday() < 5 \
+                and (now.hour, now.minute) < (15, 5):
+            continue
+        rows.append((day, (float(r["open_price"]), float(r["high_price"]),
+                           float(r["low_price"]), float(r["close_price"]),
+                           float(r.get("volume") or 0))))
+    rows = rows[-400:]  # 与新浪datalen=400一致, EMA种子口径不变
+    if len(rows) < 200:
+        raise ValueError(f"同花顺K线不足{len(rows)}")
+    return [c for _, c in rows], rows[-1][0], "同花顺"
+
 def fetch_ashare(code):
+    try:
+        return fetch_ashare_ths(code)
+    except Exception:
+        pass  # 无Key/失败/ETF: 回退新浪并标注来源
     rows = get_json("https://money.finance.sina.com.cn/quotes_service/api/json_v2.php/"
                     f"CN_MarketData.getKLineData?symbol={code}&scale=240&ma=no&datalen=400",
                     {"User-Agent": "Mozilla/5.0", "Referer": "https://finance.sina.com.cn"}, timeout=12)
     candles = [(float(r["open"]), float(r["high"]), float(r["low"]), float(r["close"]),
                 float(r.get("volume") or 0)) for r in rows]
-    return candles, str(rows[-1]["day"])[:10]
+    return candles, str(rows[-1]["day"])[:10], "新浪备用"
 
 def fetch_ashare_realtime(codes):
     """新浪实时行情批量取价。新浪日K接口盘中不发布当日K(实测09:50仍是昨日),
@@ -482,11 +532,11 @@ def scan():
         last = None
         for attempt in range(2):
             try:
-                candles, last_day = fetch_ashare(code)
+                candles, last_day, source = fetch_ashare(code)
                 if len(candles) < 200:
                     raise ValueError(f"K线不足{len(candles)}")
                 rt = realtime.get(code)
-                extra = {}
+                extra = {"source": source}
                 # 收盘后(15:05起)新浪日K还没发布当日K时, 用实时收盘价拼当日K判定,
                 # 避免15:10扫描还判昨日K; 盘中绝不拿未收盘K判定(口径不变)
                 if (rt and rt["date"] == today and last_day < today
@@ -495,7 +545,7 @@ def scan():
                     candles = candles + [(rt["open"], rt["high"],
                                           rt["low"], rt["price"], rt["volume"])]
                     last_day = today
-                    extra["source"] = "新浪收盘拼K"
+                    extra["source"] = source + "+收盘拼K"
                 r = judge(candles, allow_short=False, slope_lookback=5)
                 stale = now.weekday() < 5 and now.hour >= 15 and last_day != today
                 # 盘中: 判定仍用已收盘K, 另带实时现价+今日盘中K(图上半透明)展示

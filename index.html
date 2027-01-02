@@ -18,11 +18,11 @@ h1 .gold{color:var(--gold)} h1 .ro{color:var(--faint);font-size:12px;font-weight
 .stat b{font-size:17px;font-weight:800}.stat span{font-size:10.5px;color:var(--muted);white-space:normal;overflow-wrap:anywhere;line-height:1.25;min-width:0}
 .stat.sig b{color:var(--gold)}.stat.warn b{color:var(--gold2)}
 .warn{background:#3a2a04;color:#ffd27a;padding:9px 12px;border-radius:9px;font-size:12.5px;margin-top:10px;border:1px solid #8a6408}
-.tabs{position:sticky;top:0;z-index:20;display:grid;grid-template-columns:repeat(5,1fr);gap:5px;margin:10px -10px 0;padding:8px 10px;background:rgba(10,13,18,.92);backdrop-filter:blur(12px);border-bottom:1px solid var(--line)}
-.tab{appearance:none;border:1px solid var(--line);background:var(--panel);color:#c9d5e3;border-radius:9px;padding:7px 0 6px;font-size:13px;font-weight:700;cursor:pointer;text-align:center;line-height:1.25;white-space:nowrap;overflow:hidden;min-width:0}
+.tabs{position:sticky;top:0;z-index:20;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px;margin:10px -10px 0;padding:8px 10px;background:rgba(10,13,18,.92);backdrop-filter:blur(12px);border-bottom:1px solid var(--line)}
+.tab{font-family:inherit;appearance:none;border:1px solid var(--line);background:var(--panel);color:#c9d5e3;border-radius:9px;padding:7px 0 6px;font-size:13px;font-weight:700;cursor:pointer;text-align:center;line-height:1.25;white-space:nowrap;overflow:hidden;min-width:0}
 .tab .closed{display:block;height:12px;font-size:9px;line-height:12px;color:#f0b90b;font-weight:700;margin-top:1px;white-space:nowrap}
 .tab.active .closed{color:#7a5200}
-.tab small{display:block;font-size:9px;color:#a9bccd;font-weight:600;margin-top:1px;white-space:nowrap}
+.tab small{display:block;font-size:8.5px;letter-spacing:-.04em;color:#a9bccd;font-weight:600;margin-top:1px;white-space:nowrap}
 .tab.active{background:linear-gradient(180deg,#f5c542,#e8ae08);color:#191300;border-color:#f5c542}
 .tab.active small{color:#4d3a00;font-weight:800}
 .page{display:none}.page.active{display:block}
@@ -172,6 +172,9 @@ h2{margin-top:16px}h2 .name::before{background:linear-gradient(180deg,#ffe27a,#f
 
 .tagRow{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}
 .nameWrap{flex:1 1 auto}.sym{flex:0 1 auto}
+/* 页签防截断 2027-01-02: 轨道minmax(0,1fr)防撑爆, 窄屏收紧字号间距 */
+@media(max-width:420px){.tabs{gap:3px;padding:5px}.tab{font-size:12px;padding:7px 0 6px}.tab .closed{font-size:9px}.tab small{font-size:8px;letter-spacing:-.05em}}
+@media(max-width:360px){.tab{font-size:11.5px}.tab small{font-size:7.5px}}
 </style></head><body>
 <header>
 <div class="titleRow"><h1><span class="gold">8/8</span> 信号备用看板<span class="ro">只读</span></h1><div class="live"><i></i>自动扫描</div></div>
@@ -585,6 +588,9 @@ fetch('candidates_8of8.json?t='+Date.now()).then(r=>r.json()).then(d=>{UPDATED=d
     loadMarket(k);
   }
   tabs.addEventListener('click',e=>{const b=e.target.closest('.tab');if(b)show(b.dataset.tab)});
+  (function fitTabs(){let fs=8.5;const smalls=tabs.querySelectorAll('small');
+    const over=()=>[...tabs.children].some(t=>t.scrollWidth>t.clientWidth+1);
+    while(over()&&fs>6.5){fs-=0.5;smalls.forEach(sm=>sm.style.fontSize=fs+'px')}})();
   show(location.hash.slice(1)||'crypto');
 }).catch(e=>{document.getElementById('meta').textContent='数据加载失败：'+e});
 </script></body></html>

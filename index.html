@@ -69,7 +69,7 @@ h2 small{color:var(--faint);font-size:11px;font-weight:500;white-space:nowrap}
 footer{color:var(--faint);font-size:11.5px;line-height:1.7;margin-top:18px;border-top:1px solid var(--line);padding-top:11px}
 .chartWrap{display:none;margin-top:9px;border-top:1px solid var(--line);padding-top:9px;cursor:default}
 .card.open .chartWrap{display:block}
-.tfTabs{display:flex;gap:6px;margin:8px 0 6px;flex-wrap:wrap}.tfTab{flex:1;min-width:0;border:1px solid #2e3d52;background:#111927;color:var(--muted);border-radius:8px;padding:6px 2px;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap}.tfTab.active{background:rgba(240,185,11,.16);color:var(--gold2);border-color:#8a6408}.tfNote{color:var(--faint);font-size:11px;margin:2px 0 6px}.chartWrap canvas{touch-action:none;display:block;width:100%;height:340px;background:#0b0f16;border:1px solid #1c2635;border-radius:9px}
+.tfTabs{display:flex;gap:6px;margin:2px 0 4px;flex-wrap:wrap}.tfTab{flex:1;min-width:0;border:1px solid #2e3d52;background:#111927;color:var(--muted);border-radius:8px;padding:6px 2px;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap}.tfTab.active{background:rgba(240,185,11,.16);color:var(--gold2);border-color:#8a6408}.tfNote{color:var(--faint);font-size:11px;margin:4px 0 2px}.chartWrap canvas{touch-action:none;display:block;width:100%;height:340px;background:#0b0f16;border:1px solid #1c2635;border-radius:9px}
 .chartNote{color:var(--muted);font-size:11px;line-height:1.6}
 .ohlc{font-size:13px;margin:5px 0 7px;line-height:1.7;color:#c9d5e3}
 .ohlc b{font-weight:700}.ohlc .up{color:#ff7a7d}.ohlc .dn{color:#3ddc97}
@@ -231,8 +231,7 @@ function ohlcHtml(r,tf){
   }else{
     body=line(last,(tf===judgeTf?'判定K线 ':'最新一根 ')+(times[times.length-1]||r.candle_close||''));
   }
-  return '<div class="chartNote">图上标开仓、止损、1R（仅参考）、止盈1·2R/止盈2·3.5R · EMA隧道 · VOL · MACD · RSI</div>'
-    +'<div class="ohlc">'+body+'</div>';
+  return '<div class="ohlc">'+body+'</div>';
 }
 function card(r,market,idx){
   const isSig=r.score===8&&!r.stale;
@@ -253,10 +252,12 @@ function card(r,market,idx){
     +'<span class="priceMeta">'+(r.intraday?'现价 '+r.live_time+' 盘中'+(r.live_pct!=null?' '+(r.live_pct>=0?'+':'')+r.live_pct+'%':'')+' · 判定K线 '+r.candle_close+'已收盘':'K线 '+r.candle_close+(r.stale?' · 休市/过期':'')+(r.source?' · '+r.source:''))+'</span></div>'
     +((isSig&&r.hot)?'<div class="sub"><b style="color:#ffb02e">🔥 热点板块信号，优先看</b>（'+r.sector+'板块涨幅第'+r.sector_rank+'名，板块均涨 '+(r.sector_pct>=0?'+':'')+r.sector_pct+'%）</div>':'')+'<div class="sub">'+trig+(miss?miss+'<br>':'')+'止损 <b class="dn">'+fmt(r.stop)+'</b>（'+r.stop_pct+'%）'+stopBad+' · 止盈1 <b class="up">'+fmt(r.tp1)+'</b> · 止盈2 <b class="up">'+fmt(r.tp2)+'</b> · RSI <b>'+r.rsi+'</b>'
     +'<button class="calcBtn" data-calc="'+cid+'">仓位</button>'+(r.has_chart||r.chart?'<span class="tapHint">K线 ▾</span>':'')+'</div>'
-    +(r.has_chart||r.chart?'<div class="chartWrap"><div class="tfTabs" data-tfbar="'+cid+'">'
+    +(r.has_chart||r.chart?'<div class="chartWrap">'
+      +'<div id="ohlc'+cid+'">'+ohlcHtml(r)+'</div>'
+      +'<div class="tfTabs" data-tfbar="'+cid+'">'
       +[['1h','1小时'],['4h','4小时'],['1d','日线'],['1w','周线']].map(([tf,lab])=>'<button class="tfTab'+(tf===judgeTf?' active':'')+'" data-tf="'+tf+'" data-cid="'+cid+'">'+lab+(tf===judgeTf?'·判定':'')+'</button>').join('')
-      +'</div><div class="tfNote" id="tfn'+cid+'">判定周期 '+(judgeTf==='4h'?'4小时':'日线')+'，其他周期只看图 · 双指捏合放大、拖动平移、双击恢复</div>'
-      +'<div id="ohlc'+cid+'">'+ohlcHtml(r)+'</div><canvas id="'+cid+'"></canvas>'
+      +'</div><canvas id="'+cid+'"></canvas>'
+      +'<div class="tfNote" id="tfn'+cid+'">判定周期 '+(judgeTf==='4h'?'4小时':'日线')+'，其他只看图 · 捏合/拖动/双击恢复 · 图上标开仓、止损、1R、止盈1/2</div>'
       +'<div class="zoomBar"><span class="zoomInfo" id="zoom'+cid+'">显示 120/120 根</span>'
       +'<button class="zoomBtn" data-zoom="in" data-cid="'+cid+'" aria-label="放大">＋</button>'
       +'<button class="zoomBtn" data-zoom="out" data-cid="'+cid+'" aria-label="缩小">－</button>'

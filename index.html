@@ -210,11 +210,23 @@ const CHARTS={},CALC={},PLAN={};let chartSeq=0;
 function ohlcHtml(r,tf){
   const data=(r.charts&&tf&&r.charts[tf])||r.chart;
   if(!data||!data.length)return '<div class="chartNote">该周期暂无数据</div>';
-  const a=data[data.length-1], up=a[3]>=a[0], cls=up?'up':'dn';
-  const judgeTf=r.judge_tf||'1d';
-  const when=(tf&&tf!==judgeTf)?'最新一根':(r.intraday?r.live_time+' 盘中':r.candle_close);
+  const judgeTf=r.judge_tf||'1d'; tf=tf||judgeTf;
+  const meta=(r.charts_meta&&r.charts_meta[tf])||{};
+  const times=meta.times||[];
+  const line=(a,label)=>{const up=a[3]>=a[0],cls=up?'up':'dn';
+    return label+'　开 <b class="'+cls+'">'+fmt(a[0])+'</b>　高 <b>'+fmt(a[1])+'</b>　低 <b>'+fmt(a[2])+'</b>　收 <b class="'+cls+'">'+fmt(a[3])+'</b>　量 <b>'+fmtVol(a[8])+'</b>'};
+  const last=data[data.length-1], live=last[13]===1||meta.live;
+  let body;
+  if(live&&data.length>1){
+    const prev=data[data.length-2];
+    const judgeLab=(tf===judgeTf?'判定K线 ':'已收盘 ')+(times[times.length-2]||r.candle_close||'');
+    const liveLab='<b style="color:#f0b90b">当前K线 '+(times[times.length-1]||r.live_time||'')+'</b>';
+    body=line(prev,judgeLab)+'<br>'+line(last,liveLab);
+  }else{
+    body=line(last,(tf===judgeTf?'判定K线 ':'最新一根 ')+(times[times.length-1]||r.candle_close||''));
+  }
   return '<div class="chartNote">图上标开仓、止损、1R（仅参考）、止盈1·2R/止盈2·3.5R · EMA隧道 · VOL · MACD · RSI</div>'
-    +'<div class="ohlc">'+when+'　开 <b class="'+cls+'">'+fmt(a[0])+'</b>　高 <b>'+fmt(a[1])+'</b><br>低 <b>'+fmt(a[2])+'</b>　收 <b class="'+cls+'">'+fmt(a[3])+'</b>　量 <b>'+fmtVol(a[8])+'</b></div>';
+    +'<div class="ohlc">'+body+'</div>';
 }
 function card(r,market,idx){
   const isSig=r.score===8&&!r.stale;
@@ -237,11 +249,11 @@ function card(r,market,idx){
     +'<button class="calcBtn" data-calc="'+cid+'">仓位</button>'+(r.chart?'<span class="tapHint">K线 ▾</span>':'')+'</div>'
     +(r.chart?'<div class="chartWrap"><div class="tfTabs" data-tfbar="'+cid+'">'
       +[['1h','1小时'],['4h','4小时'],['1d','日线'],['1w','周线']].map(([tf,lab])=>'<button class="tfTab'+(tf===judgeTf?' active':'')+'" data-tf="'+tf+'" data-cid="'+cid+'">'+lab+(tf===judgeTf?'·判定':'')+'</button>').join('')
-      +'</div><div class="tfNote" id="tfn'+cid+'">判定周期 '+(judgeTf==='4h'?'4小时':'日线')+'，其他周期只看图不判定 · 双指捏合放大、拖动平移、双击恢复</div>'
+      +'</div><div class="tfNote" id="tfn'+cid+'">判定周期 '+(judgeTf==='4h'?'4小时':'日线')+'，其他周期只看图 · 双指捏合放大、拖动平移、双击恢复</div>'
       +'<div id="ohlc'+cid+'">'+ohlcHtml(r)+'</div><canvas id="'+cid+'"></canvas><div class="legend" id="leg'+cid+'">'
       +'<span><i style="background:#f0b90b"></i>EMA13 '+fmt(r.chart[r.chart.length-1][4])+'</span><span><i style="background:#4da3ff"></i>EMA55 '+fmt(r.chart[r.chart.length-1][5])+'</span>'
       +'<span><i style="background:#b07fe8"></i>EMA144 '+fmt(r.chart[r.chart.length-1][6])+'</span><span><i style="background:#f08c3c"></i>EMA169 '+fmt(r.chart[r.chart.length-1][7])+'</span>'
-      +'<span>青色带=隧道</span>'+(isSig?'<span style="color:var(--gold2)">金三角=信号K线</span>':'')+(r.intraday?'<span style="color:#f0b90b">最后一根=今日盘中K（未收盘，不判定）</span>':'')+'</div></div>':'')
+      +'<span>青色带=隧道</span>'+(isSig?'<span style="color:var(--gold2)">金三角=信号K线</span>':'')+'</div></div>':'')
     +'</div>';
 }
 function section(el,rows,market){
@@ -294,7 +306,7 @@ function drawChart(cv,r,isSig,plan,compact,tf,view){
   for(let i=d.length-1;i>=0;i--)x.lineTo(X(i),Y(d[i][7]));
   x.closePath();x.fillStyle='rgba(34,211,238,.16)';x.fill();
   d.forEach((a,i)=>{const col=colOf(a);
-    x.globalAlpha=(isJudge&&r.intraday&&viewStart+i===full.length-1)?0.45:1;
+    x.globalAlpha=1;
     x.strokeStyle=col;x.fillStyle=col;x.lineWidth=1;
     x.beginPath();x.moveTo(X(i),Y(a[1]));x.lineTo(X(i),Y(a[2]));x.stroke();
     const t=Y(Math.max(a[0],a[3])),b=Y(Math.min(a[0],a[3]));
@@ -312,7 +324,7 @@ function drawChart(cv,r,isSig,plan,compact,tf,view){
     const w=x.measureText(lab).width+8;
     x.fillStyle='rgba(5,8,12,.82)';x.fillRect(2,Math.max(1,y-8),w,15);
     x.fillStyle=col;x.fillText(lab,6,Math.max(11,y+3));});
-  const sigIdx=full.length-(r.intraday?2:1);
+  const sigIdx=full.length-((full[full.length-1]&&full[full.length-1][13]===1)?2:1);
   if(isSig&&isJudge&&sigIdx>=viewStart&&sigIdx<viewStart+d.length){const si=sigIdx-viewStart,a=d[si],px=X(si);x.fillStyle='#f0b90b';x.beginPath();
     let ty;
     if(r.side==='short'){ty=Y(a[1])-4;x.moveTo(px-6,ty-9);x.lineTo(px+6,ty-9);x.lineTo(px,ty)}
@@ -334,7 +346,7 @@ function drawChart(cv,r,isSig,plan,compact,tf,view){
   let y0=mT+mH+16; panelLabel(y0,'VOL'); y0+=4; const vH=52; panelGrid(y0,vH);
   const vmax=Math.max(...d.map(a=>a[8]||0))||1;
   d.forEach((a,i)=>{const h=(a[8]||0)/vmax*vH;x.fillStyle=colOf(a);
-    x.globalAlpha=(isJudge&&r.intraday&&viewStart+i===full.length-1)?0.45:0.85;
+    x.globalAlpha=0.85;
     x.fillRect(X(i)-bw/2,y0+vH-h,bw,Math.max(1,h));x.globalAlpha=1;});
   // ---- MACD ----
   y0+=vH+16;
@@ -376,7 +388,7 @@ function redrawCard(cid){
     leg.innerHTML='<span><i style="background:#f0b90b"></i>EMA13 '+fmt(a[4])+'</span><span><i style="background:#4da3ff"></i>EMA55 '+fmt(a[5])+'</span>'
       +'<span><i style="background:#b07fe8"></i>EMA144 '+fmt(a[6])+'</span><span><i style="background:#f08c3c"></i>EMA169 '+fmt(a[7])+'</span>'
       +'<span>青色带=隧道</span>'+(info.tf===info.judgeTf&&info.isSig?'<span style="color:var(--gold2)">金三角=信号K线</span>':'')
-      +(info.tf!==info.judgeTf?'<span>只看图，不判定</span>':'');}
+      +(info.tf!==info.judgeTf?'<span>只看图</span>':'');}
   document.querySelectorAll('[data-tfbar="'+cid+'"] .tfTab').forEach(b=>b.classList.toggle('active',b.dataset.tf===info.tf));
 }
 function bindGestures(cv,cid){

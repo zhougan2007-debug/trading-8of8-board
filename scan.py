@@ -645,110 +645,229 @@ def scan():
 
 
 # ---- 多周期K线(只看图不判定; 判定仍加密4h/其余日线) ----
-def chart_rows(candles):
+# 图表行第14位=1 表示当前未收盘K(前端半透明+标注盘中未收盘·不判定)。
+# judge() 始终只吃已收盘K, 这里带当前根仅为展示, 不影响8/8/止损/信号。
+def chart_rows(candles, live_flags=None):
     if not candles or len(candles) < 30:
         return None
     e, rsi, atr, rsi_series, macd = indicators(candles)
     def g(x, n=6): return float(f"{x:.{n}g}")
     i = len(candles) - 1
+    flags = live_flags or [False] * len(candles)
     return [[g(candles[j][0]), g(candles[j][1]), g(candles[j][2]), g(candles[j][3]),
              g(e[13][j]), g(e[55][j]), g(e[144][j]), g(e[169][j]),
              g(candles[j][4], 3) if len(candles[j]) > 4 else 0,
              g(macd[0][j], 4), g(macd[1][j], 4), g(macd[2][j], 4),
-             round(rsi_series[j], 1)] for j in range(max(0, i - 59), i + 1)]
+             round(rsi_series[j], 1), 1 if flags[j] else 0]
+            for j in range(max(0, i - 59), i + 1)]
 
-def agg_n(candles, n):
+def agg_n_dated(dated, n):
+    """dated=[(label,candle,live)]; 从尾部每n根聚合, label取段首, live取段尾。"""
     out, buf = [], []
-    for c in reversed(candles):
-        buf.append(c)
+    for item in reversed(dated):
+        buf.append(item)
         if len(buf) == n:
             seg = list(reversed(buf)); buf = []
-            out.append((seg[0][0], max(x[1] for x in seg), min(x[2] for x in seg),
-                        seg[-1][3], sum(x[4] for x in seg if len(x) > 4)))
+            out.append((seg[0][0],
+                        (seg[0][1][0], max(x[1][1] for x in seg), min(x[1][2] for x in seg),
+                         seg[-1][1][3], sum(x[1][4] for x in seg if len(x[1]) > 4)),
+                        seg[-1][2]))
     return list(reversed(out))
 
-def agg_week(dated):
+def agg_week_dated(dated):
     groups = {}
-    for day, c in dated:
-        d = datetime.strptime(day[:10], "%Y-%m-%d").date()
+    for label, c, live in dated:
+        d = datetime.strptime(label[:10], "%Y-%m-%d").date()
         key = d - timedelta(days=d.weekday())
-        groups.setdefault(key, []).append(c)
-    return [(seg[0][0], max(x[1] for x in seg), min(x[2] for x in seg),
-             seg[-1][3], sum(x[4] for x in seg if len(x) > 4))
-            for _, seg in sorted(groups.items())]
+        groups.setdefault(key, []).append((label, c, live))
+    return [(str(key),
+             (seg[0][1][0], max(x[1][1] for x in seg), min(x[1][2] for x in seg),
+              seg[-1][1][3], sum(x[1][4] for x in seg if len(x[1]) > 4)),
+             seg[-1][2])
+            for key, seg in sorted(groups.items())]
 
 def okx_candles(sym, bar):
+    """返回 dated, 含当前未收盘根(confirm=0 标live)。"""
     d = get_json(f"https://www.okx.com/api/v5/market/candles"
                  f"?instId={sym}-USDT-SWAP&bar={bar}&limit=300", UA, timeout=15)
-    rows = [r for r in (d.get("data") or []) if r[8] == "1"]
-    rows.sort(key=lambda r: int(r[0]))
-    return [(float(r[1]), float(r[2]), float(r[3]), float(r[4]), float(r[5])) for r in rows]
+    rows = sorted(d.get("data") or [], key=lambda r: int(r[0]))
+    fmt = "%Y-%m-%d" if bar in ("1D", "1W") else "%m-%d %H:%M"
+    return [(datetime.fromtimestamp(int(r[0]) / 1000, BJ).strftime(fmt),
+             (float(r[1]), float(r[2]), float(r[3]), float(r[4]), float(r[5])),
+             r[8] != "1") for r in rows]
+
+def gate_candles(sym, interval, secs):
+    data = get_json("https://api.gateio.ws/api/v4/futures/usdt/candlesticks"
+                    f"?contract={sym}_USDT&interval={interval}&limit=300", UA, timeout=15)
+    rows = sorted(data, key=lambda r: int(r["t"]))
+    now_ts = int(time.time())
+    fmt = "%Y-%m-%d" if secs >= 86400 else "%m-%d %H:%M"
+    return [(datetime.fromtimestamp(int(r["t"]), BJ).strftime(fmt),
+             (float(r["o"]), float(r["h"]), float(r["l"]), float(r["c"]),
+              float(r.get("v") or 0)),
+             int(r["t"]) + secs > now_ts) for r in rows]
 
 def sina_ashare_tf(code, scale, datalen):
     rows = get_json("https://money.finance.sina.com.cn/quotes_service/api/json_v2.php/"
                     f"CN_MarketData.getKLineData?symbol={code}&scale={scale}&ma=no&datalen={datalen}",
                     {"User-Agent": "Mozilla/5.0", "Referer": "https://finance.sina.com.cn"}, timeout=12)
-    return [(str(r["day"]), (float(r["open"]), float(r["high"]), float(r["low"]),
-            float(r["close"]), float(r.get("volume") or 0))) for r in rows]
+    now = datetime.now(BJ)
+    out = []
+    for r in rows:
+        day = str(r["day"])
+        live = False
+        if scale == 60:  # 时间戳为该小时K的结束时刻; 未到结束=盘中当前根
+            try:
+                end = datetime.strptime(day[:16], "%Y-%m-%d %H:%M").replace(tzinfo=BJ)
+                live = end > now and end.date() == now.date()
+            except Exception:
+                pass
+        out.append((day[:16] if scale == 60 else day[:10],
+                    (float(r["open"]), float(r["high"]), float(r["low"]),
+                     float(r["close"]), float(r.get("volume") or 0)), live))
+    return out
 
-def yahoo_tf(sym, interval, rng):
+def yahoo_tf(sym, interval, rng, market=None):
+    """返回 dated, 含当前未收盘根; live按交易时段判(休市时最后一根不标盘中)。"""
     q = urllib.parse.quote(sym, safe="")
     d = get_json(f"https://query1.finance.yahoo.com/v8/finance/chart/{q}?range={rng}&interval={interval}", UA, timeout=15)
     res = d["chart"]["result"][0]
-    ts, qd = res["timestamp"], res["indicators"]["quote"][0]
+    ts, qd = res.get("timestamp") or [], res["indicators"]["quote"][0]
+    now_ny = datetime.now(NY)
+    def market_open():
+        wd, mins = now_ny.weekday(), now_ny.hour * 60 + now_ny.minute
+        if market == "futures":  # 外盘近24h: 周日18:00至周五17:00(纽约)
+            return wd < 4 or (wd == 4 and mins < 1020) or (wd == 6 and mins >= 1080)
+        return wd < 5 and 570 <= mins < 960  # 美股9:30-16:00
+    secs = {"60m": 3600, "1d": 86400, "1wk": 604800}.get(interval, 3600)
     out = []
     for i, t in enumerate(ts):
         vals = [qd[k][i] for k in ("open", "high", "low", "close")]
         if any(v is None for v in vals):
             continue
         vals.append((qd.get("volume") or [0] * len(ts))[i] or 0)
-        out.append(tuple(float(v) for v in vals))
+        dt = datetime.fromtimestamp(t, NY)
+        label = dt.strftime("%Y-%m-%d") if interval in ("1d", "1wk") \
+            else dt.astimezone(BJ).strftime("%m-%d %H:%M")
+        live = (i == len(ts) - 1 and market_open()
+                and t + secs > int(time.time()))
+        out.append((label, tuple(float(v) for v in vals), live))
     return out
 
 def fetch_charts(market, r):
     judge_tf = "4h" if market == "crypto" else "1d"
     charts = {judge_tf: r.get("chart")}
-    def put(tf, candles):
+    meta = {}
+    # 判定周期已有盘中拼接(A股/国内期货): 给最后一根打live标记并记时间
+    if charts.get(judge_tf):
+        rows = [list(x) + [0] * (14 - len(x)) for x in charts[judge_tf]]
+        if r.get("intraday"):
+            rows[-1][13] = 1
+        charts[judge_tf] = rows
+        meta[judge_tf] = {"times": [None] * (len(rows) - 1) + [r.get("live_time") or r.get("candle_close")],
+                          "live": bool(r.get("intraday"))}
+    def put(tf, dated):
         try:
-            rows = chart_rows(candles)
+            rows = chart_rows([c for _, c, _ in dated], [lv for _, _, lv in dated])
             if rows:
                 charts[tf] = rows
+                meta[tf] = {"times": [lb for lb, _, _ in dated[-len(rows):]],
+                            "live": bool(dated[-1][2])}
+                return dated[-1]
         except Exception:
             pass
+        return None
     try:
         if market == "crypto":
-            for tf, bar in (("1h", "1H"), ("1d", "1D"), ("1w", "1W")):
-                try: put(tf, okx_candles(r["symbol"], bar))
-                except Exception: pass
+            last = None
+            for tf, bar, gint, secs in (("1h", "1H", "1h", 3600), ("4h", "4H", "4h", 14400),
+                                        ("1d", "1D", "1d", 86400), ("1w", "1W", "7d", 604800)):
+                try:
+                    got = put(tf, okx_candles(r["symbol"], bar))
+                except Exception:
+                    try: got = put(tf, gate_candles(r["symbol"], gint, secs))
+                    except Exception: got = None
+                if tf == "4h":
+                    last = got
+            if last and last[2]:  # 当前4h未收盘根的现价
+                r["live_price"] = last[1][3]
+                r["live_time"] = last[0]
+                r["intraday"] = True
         elif market == "ashare":
             hourly = sina_ashare_tf(r["code"], 60, 320)
-            put("1h", [c for _, c in hourly])
+            # 盘中但新浪60分还没出当前根时, 用实时价补一根当前小时K
+            if r.get("intraday") and hourly and not hourly[-1][2]:
+                now = datetime.now(BJ)
+                prev = hourly[-1][1]
+                lp = r["live_price"]
+                hourly.append((now.strftime("%Y-%m-%d %H:%M"),
+                               (prev[3], max(prev[3], lp), min(prev[3], lp), lp, 0), True))
+            elif r.get("intraday") and hourly and hourly[-1][2]:
+                lb, c, _ = hourly[-1]; lp = r["live_price"]
+                hourly[-1] = (lb, (c[0], max(c[1], lp), min(c[2], lp), lp, c[4]), True)
+            put("1h", hourly)
             by_day = {}
-            for day, c in hourly:
-                by_day.setdefault(day[:10], []).append(c)
-            put("4h", [(seg[0][0], max(x[1] for x in seg), min(x[2] for x in seg),
-                        seg[-1][3], sum(x[4] for x in seg)) for _, seg in sorted(by_day.items())])
-            put("1w", agg_week(sina_ashare_tf(r["code"], 240, 400)))
+            for item in hourly:
+                by_day.setdefault(item[0][:10], []).append(item)
+            put("4h", [(day, (seg[0][1][0], max(x[1][1] for x in seg),
+                              min(x[1][2] for x in seg), seg[-1][1][3],
+                              sum(x[1][4] for x in seg)), seg[-1][2])
+                       for day, seg in sorted(by_day.items())])
+            daily = sina_ashare_tf(r["code"], 240, 400)
+            if r.get("intraday") and r.get("chart"):
+                a = r["chart"][-1]
+                daily.append((datetime.now(BJ).strftime("%Y-%m-%d"),
+                              (a[0], a[1], a[2], a[3], a[8]), True))
+            put("1w", agg_week_dated(daily))
         elif market == "cnfutures":
             rows = get_json("https://stock2.finance.sina.com.cn/futures/api/json_v2.php/"
                             f"InnerFuturesNewService.getFewMinLine?symbol={r['code']}&type=60",
                             {"User-Agent": "Mozilla/5.0", "Referer": "https://finance.sina.com.cn"}, timeout=15)
-            hourly = [(float(x["o"]), float(x["h"]), float(x["l"]), float(x["c"]),
-                       float(x.get("v") or 0)) for x in rows]
-            put("1h", hourly); put("4h", agg_n(hourly, 4))
+            now = datetime.now(BJ)
+            hourly = []
+            for x in rows:
+                day = str(x["d"])
+                live = False
+                try:
+                    end = datetime.strptime(day[:16], "%Y-%m-%d %H:%M").replace(tzinfo=BJ)
+                    live = end > now
+                except Exception:
+                    pass
+                hourly.append((day[:16], (float(x["o"]), float(x["h"]), float(x["l"]),
+                                          float(x["c"]), float(x.get("v") or 0)), live))
+            if r.get("intraday") and hourly and not hourly[-1][2]:
+                prev = hourly[-1][1]; lp = r["live_price"]
+                hourly.append((now.strftime("%Y-%m-%d %H:%M"),
+                               (prev[3], max(prev[3], lp), min(prev[3], lp), lp, 0), True))
+            elif r.get("intraday") and hourly and hourly[-1][2]:
+                lb, c, _ = hourly[-1]; lp = r["live_price"]
+                hourly[-1] = (lb, (c[0], max(c[1], lp), min(c[2], lp), lp, c[4]), True)
+            put("1h", hourly); put("4h", agg_n_dated(hourly, 4))
             daily = get_json("https://stock2.finance.sina.com.cn/futures/api/json_v2.php/"
                              f"InnerFuturesNewService.getDailyKLine?symbol={r['code']}",
                              {"User-Agent": "Mozilla/5.0", "Referer": "https://finance.sina.com.cn"}, timeout=15)
-            put("1w", agg_week([(str(x["d"])[:10], (float(x["o"]), float(x["h"]),
-                                float(x["l"]), float(x["c"]), float(x.get("v") or 0))) for x in daily]))
+            dated_daily = [(str(x["d"])[:10], (float(x["o"]), float(x["h"]),
+                            float(x["l"]), float(x["c"]), float(x.get("v") or 0)), False)
+                           for x in daily]
+            if r.get("intraday") and r.get("chart"):
+                a = r["chart"][-1]
+                dated_daily.append((now.strftime("%Y-%m-%d"),
+                                    (a[0], a[1], a[2], a[3], a[8]), True))
+            put("1w", agg_week_dated(dated_daily))
         else:
-            hourly = yahoo_tf(r["code"], "60m", "3mo")
-            put("1h", hourly); put("4h", agg_n(hourly, 4))
-            put("1w", yahoo_tf(r["code"], "1wk", "5y"))
+            hourly = yahoo_tf(r["code"], "60m", "3mo", market)
+            put("1h", hourly); put("4h", agg_n_dated(hourly, 4))
+            daily_last = put("1d", yahoo_tf(r["code"], "1d", "2y", market))
+            put("1w", yahoo_tf(r["code"], "1wk", "5y", market))
+            if daily_last and daily_last[2]:
+                r["live_price"] = daily_last[1][3]
+                r["live_time"] = daily_last[0]
+                r["intraday"] = True
     except Exception:
         pass
     r["judge_tf"] = judge_tf
     r["charts"] = {k: v for k, v in charts.items() if v}
+    r["charts_meta"] = {k: v for k, v in meta.items() if k in r["charts"]}
 
 def enrich_charts(out):
     jobs = [(k, r) for k in ("crypto", "ashare", "cnfutures", "us", "futures")

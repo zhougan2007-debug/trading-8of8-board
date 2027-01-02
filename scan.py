@@ -1003,7 +1003,24 @@ if __name__ == "__main__":
                        "sig": sum(1 for r in data[key]
                                   if r["score"] == 8 and not r["stale"]),
                        "warn": sum(1 for r in data[key] if r["score"] in (6, 7))}
-        payload = {"updated_at": data["updated_at"], "rows": rows}
+        # 瘦身: 列表文件只放行数据(几十KB, 手机秒开); K线四周期单独
+        # charts_<market>.json, 页面点开卡片才下。判定口径不变。
+        light = []
+        for idx, r in enumerate(rows):
+            lr = {k: v for k, v in r.items()
+                  if k not in ("chart", "charts", "charts_meta")}
+            ch = r.get("chart") or []
+            lr["has_chart"] = bool(ch)
+            if ch:
+                lr["ema_last"] = ch[-1][4:8]
+            if r.get("charts"):
+                lr["chart_file"] = f"charts_{key}_{idx}.json"
+                with open(lr["chart_file"], "w", encoding="utf-8") as f:
+                    json.dump({"charts": r["charts"],
+                               "charts_meta": r.get("charts_meta", {})},
+                              f, ensure_ascii=False, separators=(",", ":"))
+            light.append(lr)
+        payload = {"updated_at": data["updated_at"], "rows": light}
         if key == "ashare":
             payload["sectors"] = data.get("sectors", [])
             payload["sector_date"] = data.get("sector_date")
